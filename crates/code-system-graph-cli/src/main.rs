@@ -55,6 +55,332 @@ enum LogFormat {
     Json,
 }
 
+#[derive(Debug, clap::Args)]
+struct WatchEventsArgs {
+    #[arg(long)]
+    config: PathBuf,
+    #[arg(long)]
+    database: PathBuf,
+    #[arg(long)]
+    workspace: String,
+    #[arg(long)]
+    poll_interval_ms: Option<u64>,
+    #[arg(long)]
+    max_wall_time_ms: u64,
+    #[arg(long)]
+    max_no_progress_time_ms: u64,
+    #[arg(long)]
+    max_memory_bytes: u64,
+}
+
+#[derive(Debug, clap::Args)]
+struct ScanArgs {
+    /// Optional workspace name, verified against the manifest.
+    workspace: Option<String>,
+    /// Workspace manifest path.
+    #[arg(long, default_value = "code-system-graph.yaml")]
+    config: PathBuf,
+    /// `SQLite` database path.
+    #[arg(long)]
+    database: PathBuf,
+    /// Override one repository `OpenAPI` path as `alias=path`.
+    #[arg(long = "repo-openapi", value_parser = parse_repo_openapi)]
+    repo_openapi: Vec<(String, String)>,
+    /// Enable best-effort `CodeGraph` symbol and affected-test corroboration.
+    #[arg(long)]
+    codegraph: bool,
+    /// Explicit `CodeGraph` executable path.
+    #[arg(long, requires = "codegraph")]
+    codegraph_binary: Option<PathBuf>,
+    /// Restrict extractor work to one registered repository alias.
+    #[arg(long)]
+    repo: Option<String>,
+    /// Reuse unchanged extractor batches; this is the default behavior.
+    #[arg(long, conflicts_with = "force")]
+    changed: bool,
+    /// Recompute the selected extractor batches.
+    #[arg(long)]
+    force: bool,
+}
+
+#[derive(Debug, clap::Args)]
+struct SyncArgs {
+    /// Optional workspace name, verified against the manifest.
+    workspace: Option<String>,
+    /// Workspace manifest path.
+    #[arg(long, default_value = "code-system-graph.yaml")]
+    config: PathBuf,
+    /// `SQLite` database path.
+    #[arg(long)]
+    database: PathBuf,
+    /// Override one repository `OpenAPI` path as `alias=path`.
+    #[arg(long = "repo-openapi", value_parser = parse_repo_openapi)]
+    repo_openapi: Vec<(String, String)>,
+    /// Skip synchronization and corroboration of initialized local `CodeGraph` indexes.
+    #[arg(long = "no-codegraph", action = ArgAction::SetFalse, default_value_t = true)]
+    codegraph: bool,
+    /// Explicit `CodeGraph` executable path.
+    #[arg(long)]
+    codegraph_binary: Option<PathBuf>,
+    /// Restrict synchronization and extractor work to one repository alias.
+    #[arg(long)]
+    repo: Option<String>,
+    /// Recompute selected extractor batches even when fingerprints are unchanged.
+    #[arg(long)]
+    force: bool,
+    /// Continue watching the manifest and repository trees after the initial pass.
+    #[arg(long)]
+    watch: bool,
+    /// Quiet period used to coalesce filesystem events in watch mode.
+    #[arg(long, default_value_t = 2_000, requires = "watch", value_parser = clap::value_parser!(u64).range(50..))]
+    debounce_ms: u64,
+    /// Use portable polling instead of native notifications, at this interval.
+    #[arg(long, requires = "watch", value_parser = clap::value_parser!(u64).range(100..))]
+    poll_interval_ms: Option<u64>,
+}
+
+#[derive(Debug, clap::Args)]
+struct TraceArgs {
+    /// `SQLite` database path.
+    #[arg(long)]
+    database: PathBuf,
+    /// Registered workspace name.
+    #[arg(long)]
+    workspace: String,
+    /// Stable source node identifier.
+    #[arg(long)]
+    from: String,
+    /// Stable target node identifier.
+    #[arg(long)]
+    to: String,
+    /// Maximum number of traversed edges.
+    #[arg(long, default_value_t = 8)]
+    max_depth: usize,
+}
+
+#[derive(Debug, clap::Args)]
+struct QueryArgs {
+    /// Trusted global workspace manifest.
+    #[arg(long)]
+    config: PathBuf,
+    /// `SQLite` database path.
+    #[arg(long)]
+    database: PathBuf,
+    /// Registered workspace name.
+    #[arg(long)]
+    workspace: String,
+    /// Text matched against graph identities and FTS5.
+    question: String,
+    /// Zero-based result offset.
+    #[arg(long, default_value_t = 0)]
+    offset: usize,
+    /// Maximum results.
+    #[arg(long, default_value_t = 20)]
+    limit: usize,
+}
+
+#[derive(Debug, clap::Args)]
+struct TraverseArgs {
+    /// `SQLite` database path.
+    #[arg(long)]
+    database: PathBuf,
+    /// Registered workspace name.
+    #[arg(long)]
+    workspace: String,
+    /// Stable source node identifier.
+    #[arg(long)]
+    from: String,
+    /// Stable target node identifier.
+    #[arg(long)]
+    to: String,
+    /// `bfs`, `dijkstra`, or `k-shortest`.
+    #[arg(long, default_value = "bfs", value_parser = parse_traversal_algorithm)]
+    algorithm: TraversalAlgorithm,
+    /// `outgoing`, `incoming`, or `both`.
+    #[arg(long, default_value = "outgoing", value_parser = parse_traversal_direction)]
+    direction: TraversalDirection,
+    /// Maximum traversed edges per path.
+    #[arg(long, default_value_t = 8)]
+    max_depth: usize,
+    /// Maximum cross-repository segments per path.
+    #[arg(long, default_value_t = 4)]
+    max_cross_repo_hops: usize,
+    /// Minimum relationship confidence.
+    #[arg(long, default_value_t = 0.0)]
+    min_confidence: f64,
+    /// Maximum returned paths for k-shortest traversal.
+    #[arg(long, default_value_t = 1)]
+    k: usize,
+}
+
+#[derive(Debug, clap::Args)]
+struct CommunitiesArgs {
+    /// `SQLite` database path.
+    #[arg(long)]
+    database: PathBuf,
+    /// Registered workspace name.
+    #[arg(long)]
+    workspace: String,
+    /// Optional exact community identity.
+    #[arg(long)]
+    community_id: Option<String>,
+    /// Optional previous snapshot identity to compare.
+    #[arg(long)]
+    compare_snapshot: Option<String>,
+    /// Zero-based result offset.
+    #[arg(long, default_value_t = 0)]
+    offset: usize,
+    /// Maximum communities.
+    #[arg(long, default_value_t = 20)]
+    limit: usize,
+}
+
+#[derive(Debug, clap::Args)]
+struct ImpactArgs {
+    /// `SQLite` database path.
+    #[arg(long)]
+    database: PathBuf,
+    /// Registered workspace name.
+    #[arg(long)]
+    workspace: String,
+    /// Stable graph node identity or stable key.
+    #[arg(long)]
+    target: String,
+    /// Interpret `target` as a stable key instead of a node identity.
+    #[arg(long)]
+    stable_key: bool,
+    /// `upstream`, `downstream`, or `both`.
+    #[arg(long, default_value = "upstream", value_parser = parse_impact_direction)]
+    direction: ImpactDirection,
+    /// Maximum graph traversal depth.
+    #[arg(long, default_value_t = 8)]
+    max_depth: usize,
+    /// Return aggregate impact without detailed item lists.
+    #[arg(long)]
+    summary_only: bool,
+    /// Zero-based detailed-item offset.
+    #[arg(long, default_value_t = 0)]
+    offset: usize,
+    /// Maximum detailed impact items.
+    #[arg(long, default_value_t = 100)]
+    limit: usize,
+    /// Enrich repository-local impact through public `CodeGraph` contracts.
+    #[arg(long)]
+    codegraph: bool,
+    /// Optional `CodeGraph` executable path.
+    #[arg(long)]
+    codegraph_binary: Option<OsString>,
+}
+
+#[derive(Debug, clap::Args)]
+struct ChangesArgs {
+    /// `SQLite` database path.
+    #[arg(long)]
+    database: PathBuf,
+    /// Registered workspace name.
+    #[arg(long)]
+    workspace: String,
+    /// Registered repository alias.
+    #[arg(long = "repo")]
+    repository: String,
+    /// `unstaged`, `staged`, `all`, `compare:<ref>`, `commit:<sha>`, or `range:<base>..<head>`.
+    #[arg(long, default_value = "all", value_parser = parse_change_scope)]
+    scope: ChangeScope,
+    /// Optional Git executable path.
+    #[arg(long)]
+    git_binary: Option<OsString>,
+    /// Impact propagation direction.
+    #[arg(long, default_value = "upstream", value_parser = parse_impact_direction)]
+    direction: ImpactDirection,
+    /// Maximum semantic impact depth per changed boundary.
+    #[arg(long, default_value_t = 8)]
+    max_depth: usize,
+    /// Return aggregate semantic impact without detailed entities.
+    #[arg(long)]
+    summary_only: bool,
+    /// Changed-entity pagination offset.
+    #[arg(long, default_value_t = 0)]
+    offset: usize,
+    /// Maximum changed entities to return.
+    #[arg(long, default_value_t = 100)]
+    limit: usize,
+}
+
+#[derive(Debug, clap::Args)]
+struct PullRequestArgs {
+    /// `github` or `bitbucket`.
+    #[arg(long, value_parser = parse_pull_request_provider)]
+    provider: PullRequestProviderKind,
+    /// GitHub owner or Bitbucket workspace.
+    #[arg(long)]
+    owner: String,
+    /// GitHub repository or Bitbucket repository slug.
+    #[arg(long)]
+    repository: String,
+    /// Provider-native pull-request number.
+    #[arg(long)]
+    number: u64,
+    /// Enable the selected remote provider for this invocation.
+    #[arg(long)]
+    enabled: bool,
+    /// Confirm remote API access for this request.
+    #[arg(long)]
+    consent: bool,
+    /// Environment variable containing an optional ephemeral API token.
+    #[arg(long)]
+    token_env: Option<String>,
+    /// Environment variable containing the Atlassian email for Bitbucket API tokens.
+    #[arg(long)]
+    user_env: Option<String>,
+}
+
+#[derive(Debug, clap::Args)]
+struct ServeArgs {
+    /// Workspace manifest path.
+    #[arg(long, default_value = "code-system-graph.yaml")]
+    config: PathBuf,
+    /// `SQLite` database path.
+    #[arg(long, default_value = ".code-system-graph/code-system-graph.db")]
+    database: PathBuf,
+    /// Registered workspace name.
+    #[arg(long)]
+    workspace: String,
+    /// Bind host; non-loopback addresses require a bearer token.
+    #[arg(long, default_value = "127.0.0.1")]
+    host: IpAddr,
+    /// Bind port.
+    #[arg(long, default_value_t = 4767)]
+    port: u16,
+    /// Environment variable containing an ephemeral bearer token.
+    #[arg(long)]
+    bearer_token_env: Option<String>,
+    /// Enable automatic bounded `CodeGraph` enrichment.
+    #[arg(long)]
+    codegraph: bool,
+    /// Explicit `CodeGraph` executable path.
+    #[arg(long, requires = "codegraph")]
+    codegraph_binary: Option<PathBuf>,
+}
+
+#[derive(Debug, clap::Args)]
+struct ExportArgs {
+    /// `SQLite` database path.
+    #[arg(long)]
+    database: PathBuf,
+    /// Registered workspace name.
+    #[arg(long)]
+    workspace: String,
+    /// `json`, `graphml`, or `markdown`.
+    #[arg(long, value_parser = parse_export_format)]
+    format: ExportFormat,
+    /// Maximum exported nodes.
+    #[arg(long, default_value_t = 10_000)]
+    max_nodes: usize,
+    /// Maximum exported edges.
+    #[arg(long, default_value_t = 50_000)]
+    max_edges: usize,
+}
+
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Internal supervised worker protocol.
@@ -62,22 +388,7 @@ enum Command {
     Worker,
     /// Internal isolated filesystem-event worker protocol.
     #[command(name = "__watch-events", hide = true)]
-    WatchEvents {
-        #[arg(long)]
-        config: PathBuf,
-        #[arg(long)]
-        database: PathBuf,
-        #[arg(long)]
-        workspace: String,
-        #[arg(long)]
-        poll_interval_ms: Option<u64>,
-        #[arg(long)]
-        max_wall_time_ms: u64,
-        #[arg(long)]
-        max_no_progress_time_ms: u64,
-        #[arg(long)]
-        max_memory_bytes: u64,
-    },
+    WatchEvents(WatchEventsArgs),
     /// Create a strict minimal `code-system-graph.yaml` without overwriting.
     Init {
         /// Directory in which to create the manifest.
@@ -88,69 +399,9 @@ enum Command {
         name: Option<String>,
     },
     /// Scan declared HTTP boundaries and publish an atomic snapshot.
-    Scan {
-        /// Optional workspace name, verified against the manifest.
-        workspace: Option<String>,
-        /// Workspace manifest path.
-        #[arg(long, default_value = "code-system-graph.yaml")]
-        config: PathBuf,
-        /// `SQLite` database path.
-        #[arg(long)]
-        database: PathBuf,
-        /// Override one repository `OpenAPI` path as `alias=path`.
-        #[arg(long = "repo-openapi", value_parser = parse_repo_openapi)]
-        repo_openapi: Vec<(String, String)>,
-        /// Enable best-effort `CodeGraph` symbol and affected-test corroboration.
-        #[arg(long)]
-        codegraph: bool,
-        /// Explicit `CodeGraph` executable path.
-        #[arg(long, requires = "codegraph")]
-        codegraph_binary: Option<PathBuf>,
-        /// Restrict extractor work to one registered repository alias.
-        #[arg(long)]
-        repo: Option<String>,
-        /// Reuse unchanged extractor batches; this is the default behavior.
-        #[arg(long, conflicts_with = "force")]
-        changed: bool,
-        /// Recompute the selected extractor batches.
-        #[arg(long)]
-        force: bool,
-    },
+    Scan(ScanArgs),
     /// Incrementally synchronize local indexes and publish an atomic snapshot.
-    Sync {
-        /// Optional workspace name, verified against the manifest.
-        workspace: Option<String>,
-        /// Workspace manifest path.
-        #[arg(long, default_value = "code-system-graph.yaml")]
-        config: PathBuf,
-        /// `SQLite` database path.
-        #[arg(long)]
-        database: PathBuf,
-        /// Override one repository `OpenAPI` path as `alias=path`.
-        #[arg(long = "repo-openapi", value_parser = parse_repo_openapi)]
-        repo_openapi: Vec<(String, String)>,
-        /// Skip synchronization and corroboration of initialized local `CodeGraph` indexes.
-        #[arg(long = "no-codegraph", action = ArgAction::SetFalse, default_value_t = true)]
-        codegraph: bool,
-        /// Explicit `CodeGraph` executable path.
-        #[arg(long)]
-        codegraph_binary: Option<PathBuf>,
-        /// Restrict synchronization and extractor work to one repository alias.
-        #[arg(long)]
-        repo: Option<String>,
-        /// Recompute selected extractor batches even when fingerprints are unchanged.
-        #[arg(long)]
-        force: bool,
-        /// Continue watching the manifest and repository trees after the initial pass.
-        #[arg(long)]
-        watch: bool,
-        /// Quiet period used to coalesce filesystem events in watch mode.
-        #[arg(long, default_value_t = 2_000, requires = "watch", value_parser = clap::value_parser!(u64).range(50..))]
-        debounce_ms: u64,
-        /// Use portable polling instead of native notifications, at this interval.
-        #[arg(long, requires = "watch", value_parser = clap::value_parser!(u64).range(100..))]
-        poll_interval_ms: Option<u64>,
-    },
+    Sync(SyncArgs),
     /// Report registry, schema, integrity, and snapshot freshness.
     Status {
         /// Optional workspace name, verified against the manifest.
@@ -208,193 +459,19 @@ enum Command {
         action: RepoCommand,
     },
     /// Trace between two stable node identifiers.
-    Trace {
-        /// `SQLite` database path.
-        #[arg(long)]
-        database: PathBuf,
-        /// Registered workspace name.
-        #[arg(long)]
-        workspace: String,
-        /// Stable source node identifier.
-        #[arg(long)]
-        from: String,
-        /// Stable target node identifier.
-        #[arg(long)]
-        to: String,
-        /// Maximum number of traversed edges.
-        #[arg(long, default_value_t = 8)]
-        max_depth: usize,
-    },
+    Trace(TraceArgs),
     /// Search ranked entities in the current federated snapshot.
-    Query {
-        /// Trusted global workspace manifest.
-        #[arg(long)]
-        config: PathBuf,
-        /// `SQLite` database path.
-        #[arg(long)]
-        database: PathBuf,
-        /// Registered workspace name.
-        #[arg(long)]
-        workspace: String,
-        /// Text matched against graph identities and FTS5.
-        question: String,
-        /// Zero-based result offset.
-        #[arg(long, default_value_t = 0)]
-        offset: usize,
-        /// Maximum results.
-        #[arg(long, default_value_t = 20)]
-        limit: usize,
-    },
+    Query(QueryArgs),
     /// Traverse the current graph with explicit algorithm and safety bounds.
-    Traverse {
-        /// `SQLite` database path.
-        #[arg(long)]
-        database: PathBuf,
-        /// Registered workspace name.
-        #[arg(long)]
-        workspace: String,
-        /// Stable source node identifier.
-        #[arg(long)]
-        from: String,
-        /// Stable target node identifier.
-        #[arg(long)]
-        to: String,
-        /// `bfs`, `dijkstra`, or `k-shortest`.
-        #[arg(long, default_value = "bfs", value_parser = parse_traversal_algorithm)]
-        algorithm: TraversalAlgorithm,
-        /// `outgoing`, `incoming`, or `both`.
-        #[arg(long, default_value = "outgoing", value_parser = parse_traversal_direction)]
-        direction: TraversalDirection,
-        /// Maximum traversed edges per path.
-        #[arg(long, default_value_t = 8)]
-        max_depth: usize,
-        /// Maximum cross-repository segments per path.
-        #[arg(long, default_value_t = 4)]
-        max_cross_repo_hops: usize,
-        /// Minimum relationship confidence.
-        #[arg(long, default_value_t = 0.0)]
-        min_confidence: f64,
-        /// Maximum returned paths for k-shortest traversal.
-        #[arg(long, default_value_t = 1)]
-        k: usize,
-    },
+    Traverse(TraverseArgs),
     /// List, inspect, or compare deterministic graph communities.
-    Communities {
-        /// `SQLite` database path.
-        #[arg(long)]
-        database: PathBuf,
-        /// Registered workspace name.
-        #[arg(long)]
-        workspace: String,
-        /// Optional exact community identity.
-        #[arg(long)]
-        community_id: Option<String>,
-        /// Optional previous snapshot identity to compare.
-        #[arg(long)]
-        compare_snapshot: Option<String>,
-        /// Zero-based result offset.
-        #[arg(long, default_value_t = 0)]
-        offset: usize,
-        /// Maximum communities.
-        #[arg(long, default_value_t = 20)]
-        limit: usize,
-    },
+    Communities(CommunitiesArgs),
     /// Analyze conservative cross-repository impact and risk.
-    Impact {
-        /// `SQLite` database path.
-        #[arg(long)]
-        database: PathBuf,
-        /// Registered workspace name.
-        #[arg(long)]
-        workspace: String,
-        /// Stable graph node identity or stable key.
-        #[arg(long)]
-        target: String,
-        /// Interpret `target` as a stable key instead of a node identity.
-        #[arg(long)]
-        stable_key: bool,
-        /// `upstream`, `downstream`, or `both`.
-        #[arg(long, default_value = "upstream", value_parser = parse_impact_direction)]
-        direction: ImpactDirection,
-        /// Maximum graph traversal depth.
-        #[arg(long, default_value_t = 8)]
-        max_depth: usize,
-        /// Return aggregate impact without detailed item lists.
-        #[arg(long)]
-        summary_only: bool,
-        /// Zero-based detailed-item offset.
-        #[arg(long, default_value_t = 0)]
-        offset: usize,
-        /// Maximum detailed impact items.
-        #[arg(long, default_value_t = 100)]
-        limit: usize,
-        /// Enrich repository-local impact through public `CodeGraph` contracts.
-        #[arg(long)]
-        codegraph: bool,
-        /// Optional `CodeGraph` executable path.
-        #[arg(long)]
-        codegraph_binary: Option<OsString>,
-    },
+    Impact(ImpactArgs),
     /// Inspect bounded local Git changes without modifying repository state.
-    Changes {
-        /// `SQLite` database path.
-        #[arg(long)]
-        database: PathBuf,
-        /// Registered workspace name.
-        #[arg(long)]
-        workspace: String,
-        /// Registered repository alias.
-        #[arg(long = "repo")]
-        repository: String,
-        /// `unstaged`, `staged`, `all`, `compare:<ref>`, `commit:<sha>`, or `range:<base>..<head>`.
-        #[arg(long, default_value = "all", value_parser = parse_change_scope)]
-        scope: ChangeScope,
-        /// Optional Git executable path.
-        #[arg(long)]
-        git_binary: Option<OsString>,
-        /// Impact propagation direction.
-        #[arg(long, default_value = "upstream", value_parser = parse_impact_direction)]
-        direction: ImpactDirection,
-        /// Maximum semantic impact depth per changed boundary.
-        #[arg(long, default_value_t = 8)]
-        max_depth: usize,
-        /// Return aggregate semantic impact without detailed entities.
-        #[arg(long)]
-        summary_only: bool,
-        /// Changed-entity pagination offset.
-        #[arg(long, default_value_t = 0)]
-        offset: usize,
-        /// Maximum changed entities to return.
-        #[arg(long, default_value_t = 100)]
-        limit: usize,
-    },
+    Changes(ChangesArgs),
     /// Inspect one explicitly enabled GitHub or Bitbucket Cloud pull request.
-    PullRequest {
-        /// `github` or `bitbucket`.
-        #[arg(long, value_parser = parse_pull_request_provider)]
-        provider: PullRequestProviderKind,
-        /// GitHub owner or Bitbucket workspace.
-        #[arg(long)]
-        owner: String,
-        /// GitHub repository or Bitbucket repository slug.
-        #[arg(long)]
-        repository: String,
-        /// Provider-native pull-request number.
-        #[arg(long)]
-        number: u64,
-        /// Enable the selected remote provider for this invocation.
-        #[arg(long)]
-        enabled: bool,
-        /// Confirm remote API access for this request.
-        #[arg(long)]
-        consent: bool,
-        /// Environment variable containing an optional ephemeral API token.
-        #[arg(long)]
-        token_env: Option<String>,
-        /// Environment variable containing the Atlassian email for Bitbucket API tokens.
-        #[arg(long)]
-        user_env: Option<String>,
-    },
+    PullRequest(PullRequestArgs),
     /// List, show, or compare hosted pull requests.
     Pr {
         /// Pull-request operation.
@@ -414,23 +491,7 @@ enum Command {
         command: ContractCommand,
     },
     /// Export a deterministic bounded source-free graph.
-    Export {
-        /// `SQLite` database path.
-        #[arg(long)]
-        database: PathBuf,
-        /// Registered workspace name.
-        #[arg(long)]
-        workspace: String,
-        /// `json`, `graphml`, or `markdown`.
-        #[arg(long, value_parser = parse_export_format)]
-        format: ExportFormat,
-        /// Maximum exported nodes.
-        #[arg(long, default_value_t = 10_000)]
-        max_nodes: usize,
-        /// Maximum exported edges.
-        #[arg(long, default_value_t = 50_000)]
-        max_edges: usize,
-    },
+    Export(ExportArgs),
     /// Run conservative configuration, store, and freshness diagnostics.
     Doctor {
         /// Workspace manifest path.
@@ -469,32 +530,7 @@ enum Command {
         shell: clap_complete::Shell,
     },
     /// Serve optional bounded read-only HTTP delivery.
-    Serve {
-        /// Workspace manifest path.
-        #[arg(long, default_value = "code-system-graph.yaml")]
-        config: PathBuf,
-        /// `SQLite` database path.
-        #[arg(long, default_value = ".code-system-graph/code-system-graph.db")]
-        database: PathBuf,
-        /// Registered workspace name.
-        #[arg(long)]
-        workspace: String,
-        /// Bind host; non-loopback addresses require a bearer token.
-        #[arg(long, default_value = "127.0.0.1")]
-        host: IpAddr,
-        /// Bind port.
-        #[arg(long, default_value_t = 4767)]
-        port: u16,
-        /// Environment variable containing an ephemeral bearer token.
-        #[arg(long)]
-        bearer_token_env: Option<String>,
-        /// Enable automatic bounded `CodeGraph` enrichment.
-        #[arg(long)]
-        codegraph: bool,
-        /// Explicit `CodeGraph` executable path.
-        #[arg(long, requires = "codegraph")]
-        codegraph_binary: Option<PathBuf>,
-    },
+    Serve(ServeArgs),
     /// Install, inspect, or remove optional host routing hooks.
     Hooks {
         /// Hook lifecycle operation.
@@ -539,10 +575,10 @@ enum Command {
 const fn command_name(command: &Command) -> &'static str {
     match command {
         Command::Worker => "__worker",
-        Command::WatchEvents { .. } => "__watch-events",
+        Command::WatchEvents(..) => "__watch-events",
         Command::Init { .. } => "init",
-        Command::Scan { .. } => "scan",
-        Command::Sync { .. } => "sync",
+        Command::Scan(..) => "scan",
+        Command::Sync(..) => "sync",
         Command::Status { .. } => "status",
         Command::Config { .. } => "config",
         Command::Plugin { .. } => "plugin",
@@ -550,21 +586,21 @@ const fn command_name(command: &Command) -> &'static str {
         Command::Restore { .. } => "restore",
         Command::Workspace { .. } => "workspace",
         Command::Repo { .. } => "repo",
-        Command::Trace { .. } => "trace",
-        Command::Query { .. } => "query",
-        Command::Traverse { .. } => "traverse",
-        Command::Communities { .. } => "communities",
-        Command::Impact { .. } => "impact",
-        Command::Changes { .. } => "changes",
-        Command::PullRequest { .. } => "pull-request",
+        Command::Trace(..) => "trace",
+        Command::Query(..) => "query",
+        Command::Traverse(..) => "traverse",
+        Command::Communities(..) => "communities",
+        Command::Impact(..) => "impact",
+        Command::Changes(..) => "changes",
+        Command::PullRequest(..) => "pull-request",
         Command::Pr { .. } => "pr",
         Command::Contracts { .. } => "contracts",
-        Command::Export { .. } => "export",
+        Command::Export(..) => "export",
         Command::Doctor { .. } => "doctor",
         Command::Diagnostics { .. } => "diagnostics",
         Command::Clean { .. } => "clean",
         Command::Completions { .. } => "completions",
-        Command::Serve { .. } => "serve",
+        Command::Serve(..) => "serve",
         Command::Hooks { .. } => "hooks",
         Command::Mcp { .. } => "mcp",
     }
@@ -1507,7 +1543,7 @@ fn log_command_event(
 async fn dispatch(cli: Cli) -> anyhow::Result<()> {
     match cli.command {
         Command::Worker => run_worker_from_stdio().map_err(anyhow::Error::msg)?,
-        Command::WatchEvents {
+        Command::WatchEvents(WatchEventsArgs {
             config,
             database,
             workspace,
@@ -1515,7 +1551,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             max_wall_time_ms,
             max_no_progress_time_ms,
             max_memory_bytes,
-        } => {
+        }) => {
             sync_watch::run_watch_event_worker(
                 config,
                 database,
@@ -1531,7 +1567,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             let report = initialize_workspace(&path, name.as_deref())?;
             println!("{}", serde_json::to_string(&report)?);
         }
-        Command::Scan {
+        Command::Scan(ScanArgs {
             workspace,
             config,
             database,
@@ -1541,7 +1577,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             repo,
             changed: _,
             force,
-        } => handle_scan(
+        }) => handle_scan(
             &config,
             &database,
             workspace,
@@ -1551,7 +1587,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             repo,
             force,
         )?,
-        Command::Sync {
+        Command::Sync(SyncArgs {
             workspace,
             config,
             database,
@@ -1563,7 +1599,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             watch,
             debounce_ms,
             poll_interval_ms,
-        } => {
+        }) => {
             handle_sync(
                 config,
                 database,
@@ -1663,22 +1699,22 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
         }
         Command::Workspace { action } => handle_workspace_command(action)?,
         Command::Repo { action } => handle_repo_command(action)?,
-        Command::Trace {
+        Command::Trace(TraceArgs {
             database,
             workspace,
             from,
             to,
             max_depth,
-        } => handle_trace(&database, &workspace, from, to, max_depth)?,
-        Command::Query {
+        }) => handle_trace(&database, &workspace, from, to, max_depth)?,
+        Command::Query(QueryArgs {
             config,
             database,
             workspace,
             question,
             offset,
             limit,
-        } => handle_query(&config, &database, &workspace, question, offset, limit)?,
-        Command::Traverse {
+        }) => handle_query(&config, &database, &workspace, question, offset, limit)?,
+        Command::Traverse(TraverseArgs {
             database,
             workspace,
             from,
@@ -1689,7 +1725,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             max_cross_repo_hops,
             min_confidence,
             k,
-        } => handle_traverse(
+        }) => handle_traverse(
             &database,
             &workspace,
             from,
@@ -1701,14 +1737,14 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             min_confidence,
             k,
         )?,
-        Command::Communities {
+        Command::Communities(CommunitiesArgs {
             database,
             workspace,
             community_id,
             compare_snapshot,
             offset,
             limit,
-        } => handle_communities(
+        }) => handle_communities(
             &database,
             &workspace,
             &CommunityInput {
@@ -1718,7 +1754,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
                 limit,
             },
         )?,
-        Command::Impact {
+        Command::Impact(ImpactArgs {
             database,
             workspace,
             target,
@@ -1730,7 +1766,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             limit,
             codegraph,
             codegraph_binary,
-        } => {
+        }) => {
             handle_impact(
                 &database,
                 &workspace,
@@ -1746,7 +1782,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             )
             .await?;
         }
-        Command::Changes {
+        Command::Changes(ChangesArgs {
             database,
             workspace,
             repository,
@@ -1757,7 +1793,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             summary_only,
             offset,
             limit,
-        } => {
+        }) => {
             let cancellation = tokio_util::sync::CancellationToken::new();
             let input = ChangesInput { repository, scope };
             let options = ChangeAnalysisOptions {
@@ -1787,7 +1823,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             };
             println!("{}", serde_json::to_string(&envelope)?);
         }
-        Command::PullRequest {
+        Command::PullRequest(PullRequestArgs {
             provider,
             owner,
             repository,
@@ -1796,7 +1832,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             consent,
             token_env,
             user_env,
-        } => {
+        }) => {
             handle_pr_show(
                 PullRequestInput {
                     provider,
@@ -1876,13 +1912,13 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             let report = contracts_workspace(&database, &workspace, &contract_request(command))?;
             println!("{}", serde_json::to_string(&report)?);
         }
-        Command::Export {
+        Command::Export(ExportArgs {
             database,
             workspace,
             format,
             max_nodes,
             max_edges,
-        } => {
+        }) => {
             let report = export_workspace(
                 &database,
                 &workspace,
@@ -1935,7 +1971,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
                 println!("{}", serde_json::to_string(&report)?);
             }
         },
-        Command::Serve {
+        Command::Serve(ServeArgs {
             config,
             database,
             workspace,
@@ -1944,7 +1980,7 @@ async fn dispatch(cli: Cli) -> anyhow::Result<()> {
             bearer_token_env,
             codegraph,
             codegraph_binary,
-        } => {
+        }) => {
             let (codegraph, codegraph_binary) =
                 codegraph_server_policy(codegraph, codegraph_binary);
             let execution_policy = load_server_execution_policy(&config, &workspace)?;

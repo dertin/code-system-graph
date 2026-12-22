@@ -184,7 +184,7 @@ where
     let cancellation = context.cancellation.clone();
     let deadline = context.deadline;
     let result = run_bounded_explore_blocking(context, move || {
-        let store =
+        let mut store =
             SqliteStore::open_read_only(&database_path).map_err(|error| error.to_string())?;
         store
             .interrupt_queries_when(move || {
