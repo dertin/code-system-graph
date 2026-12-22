@@ -1,7 +1,7 @@
 # Release Engineering
 
 This guide covers validation, packaging, and publication for Code System Graph. The source
-version is `1.2.1`. Continuous integration runs in the
+version is `2.0.0`. Continuous integration runs in the
 [public repository](https://github.com/dertin/code-system-graph/actions).
 
 Platform claims below require native build, test, packaging, and archive-smoke evidence from the
@@ -97,8 +97,8 @@ GNU tar, and SHA-256 tooling. The workspace MSRV remains 1.96.1 and is validated
 
 ```text
 SOURCE_DATE_EPOCH=0 scripts/package-release.sh x86_64-unknown-linux-gnu
-scripts/smoke-install.sh dist/code-system-graph-x86_64-unknown-linux-gnu-v1.2.1
-sha256sum --check dist/code-system-graph-x86_64-unknown-linux-gnu-v1.2.1.sha256
+scripts/smoke-install.sh dist/code-system-graph-x86_64-unknown-linux-gnu-v2.0.0
+sha256sum --check dist/code-system-graph-x86_64-unknown-linux-gnu-v2.0.0.sha256
 ```
 
 The package contains `csgraph`, `code-system-graph-hooks`, the visible Agent integration template
@@ -132,7 +132,7 @@ clean `main` branch aligned with `origin/main`, Cargo credentials for crates.io,
 selects `prepare`:
 
 ```text
-.github/workflows/release.sh 1.2.1 prepare
+.github/workflows/release.sh 2.0.0 prepare
 ```
 
 Preparation runs the complete publish-readiness suite and dry-runs all five packages without
@@ -140,7 +140,7 @@ creating a tag, publishing a crate, or dispatching a workflow. To perform the ir
 pass `publish` explicitly:
 
 ```text
-.github/workflows/release.sh 1.2.1 publish
+.github/workflows/release.sh 2.0.0 publish
 ```
 
 Publish mode verifies that the workspace repository matches `origin`, creates and pushes the

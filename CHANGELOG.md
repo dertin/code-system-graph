@@ -4,6 +4,8 @@ All notable public changes to Code System Graph are documented in this file.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-22
+
 ### Breaking changes
 
 - Optional CodeGraph enrichment requires exactly 1.6.7. Rebuild indexes created by
@@ -17,6 +19,9 @@ All notable public changes to Code System Graph are documented in this file.
 - Pass `FtsSearchState` as the third argument to `search`. Removed
   `search_with_fts_state`. Use `ExecutionPolicy::scan_fingerprint` with the effective
   corroboration limit in place of `fingerprint_with_codegraph_limit`.
+- `SqliteStore::interrupt_queries_when` now requires a mutable store. When matching
+  `StoreError::Sqlite`, use `extended_code.get()` to read the integer value of
+  the `NonZeroI32` field exposed by `rusqlite` 0.44.
 
 ### Fixed
 

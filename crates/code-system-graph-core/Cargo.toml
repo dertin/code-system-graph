@@ -22,7 +22,7 @@ hcl-rs = "0.19.8"
 ignore = "0.4.33"
 proto-parser = "1.14.3"
 pulldown-cmark = "0.13.4"
-code-system-graph-model = { version = "1.2.1", path = "../code-system-graph-model" }
+code-system-graph-model = { version = "2.0.0", path = "../code-system-graph-model" }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
 rmcp = { version = "3.5.0", default-features = false, features = [
     "client",
