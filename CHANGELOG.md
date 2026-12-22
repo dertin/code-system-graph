@@ -2,6 +2,20 @@
 
 All notable public changes to Code System Graph are documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Raised the minimum supported Rust version from 1.96.0 to 1.96.1.
+- Updated Rust dependencies.
+- Reduced the default dependency cooldown from 14 to 4 days.
+
+### Security
+
+- Updated bundled SQLite to address CVE-2026-119375.
+- Replaced the yanked releases of `serde`, `serde_core`, and `serde_derive` with 1.0.230.
+- Disabled the unused `chrono` feature in `rmcp` to remove the unmaintained dependency.
+
 ## [1.2.1] - 2026-10-03
 
 MCP tools use schema 6 with a single text content block. JSON is the default;
