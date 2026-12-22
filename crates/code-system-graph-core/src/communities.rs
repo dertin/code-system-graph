@@ -145,11 +145,14 @@ pub fn compare_community_snapshots(
     before: &CommunitySnapshot,
     after: &CommunitySnapshot,
 ) -> CommunityDelta {
-    let overlaps = overlap_matrix(&before.communities, &after.communities);
-    let before_related =
-        related_after(&overlaps, before.communities.len(), after.communities.len());
-    let after_related =
-        related_before(&overlaps, before.communities.len(), after.communities.len());
+    let overlaps = related_overlaps(&before.communities, &after.communities);
+    let mut before_related = vec![Vec::new(); before.communities.len()];
+    let mut after_related = vec![Vec::new(); after.communities.len()];
+    // Ordered pair keys keep both lists in snapshot order, including ties.
+    for &(left, right) in overlaps.keys() {
+        before_related[left].push(right);
+        after_related[right].push(left);
+    }
     let (mut changes, mut matched_before, mut matched_after) =
         classify_structural_changes(before, after, &overlaps, &before_related, &after_related);
     classify_pairwise_changes(
@@ -243,7 +246,6 @@ fn classify_pairwise_changes(
 ) {
     let mut candidates: Vec<(usize, usize, f64)> = overlaps
         .iter()
-        .filter(|(_, overlap)| **overlap >= RELATED_OVERLAP)
         .map(|(&(left, right), &overlap)| (left, right, overlap))
         .collect();
     candidates.sort_by(|left, right| {
@@ -1015,59 +1017,52 @@ fn compare_member_groups(graph: &WeightedGraph, left: &[usize], right: &[usize])
         .cmp(right.iter().map(|&node| graph.nodes[node].id.as_str()))
 }
 
-fn overlap_matrix(before: &[Community], after: &[Community]) -> BTreeMap<(usize, usize), f64> {
+// Index every membership, including nodes that belong to several communities.
+// Only pairs reaching RELATED_OVERLAP can affect the delta. Count intersections
+// for one successor at a time so disjoint pairs never need storage.
+fn related_overlaps(before: &[Community], after: &[Community]) -> BTreeMap<(usize, usize), f64> {
+    let mut by_member: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    let mut before_sizes = Vec::with_capacity(before.len());
+    let mut empty_before = Vec::new();
+    for (index, community) in before.iter().enumerate() {
+        let members: BTreeSet<&str> = community.members.iter().map(NodeId::as_str).collect();
+        before_sizes.push(members.len());
+        if members.is_empty() {
+            empty_before.push(index);
+        }
+        for member in members {
+            by_member.entry(member).or_default().push(index);
+        }
+    }
+
     let mut overlaps = BTreeMap::new();
-    for (before_index, old) in before.iter().enumerate() {
-        let old_members: BTreeSet<&str> = old.members.iter().map(NodeId::as_str).collect();
-        for (after_index, new) in after.iter().enumerate() {
-            let new_members: BTreeSet<&str> = new.members.iter().map(NodeId::as_str).collect();
-            let intersection = old_members.intersection(&new_members).count();
-            let union = old_members.union(&new_members).count();
-            let overlap = if union == 0 {
-                1.0
-            } else {
-                usize_to_f64(intersection) / usize_to_f64(union)
-            };
-            overlaps.insert((before_index, after_index), overlap);
+    for (after_index, community) in after.iter().enumerate() {
+        let members: BTreeSet<&str> = community.members.iter().map(NodeId::as_str).collect();
+        if members.is_empty() {
+            // Two empty sets have Jaccard similarity 1 by convention.
+            for &before_index in &empty_before {
+                overlaps.insert((before_index, after_index), 1.0);
+            }
+            continue;
+        }
+
+        let mut intersections: BTreeMap<usize, usize> = BTreeMap::new();
+        for member in &members {
+            if let Some(indices) = by_member.get(member) {
+                for &index in indices {
+                    *intersections.entry(index).or_default() += 1;
+                }
+            }
+        }
+        for (before_index, intersection) in intersections {
+            let union = before_sizes[before_index] - intersection + members.len();
+            let overlap = usize_to_f64(intersection) / usize_to_f64(union);
+            if overlap >= RELATED_OVERLAP {
+                overlaps.insert((before_index, after_index), overlap);
+            }
         }
     }
     overlaps
-}
-
-fn related_after(
-    overlaps: &BTreeMap<(usize, usize), f64>,
-    before_count: usize,
-    after_count: usize,
-) -> Vec<Vec<usize>> {
-    (0..before_count)
-        .map(|before| {
-            (0..after_count)
-                .filter(|after| {
-                    overlaps
-                        .get(&(before, *after))
-                        .is_some_and(|overlap| *overlap >= RELATED_OVERLAP)
-                })
-                .collect()
-        })
-        .collect()
-}
-
-fn related_before(
-    overlaps: &BTreeMap<(usize, usize), f64>,
-    before_count: usize,
-    after_count: usize,
-) -> Vec<Vec<usize>> {
-    (0..after_count)
-        .map(|after| {
-            (0..before_count)
-                .filter(|before| {
-                    overlaps
-                        .get(&(*before, after))
-                        .is_some_and(|overlap| *overlap >= RELATED_OVERLAP)
-                })
-                .collect()
-        })
-        .collect()
 }
 
 fn compare_changes(left: &CommunityChange, right: &CommunityChange) -> Ordering {
@@ -1428,6 +1423,112 @@ mod tests {
             config: config(CommunityAlgorithm::ConnectedComponents),
             communities,
         }
+    }
+
+    #[test]
+    fn related_overlaps_should_match_exhaustive_set_comparison() {
+        // Every subset of five nodes, in opposite orders. Include repeated
+        // members and a second empty set on both sides.
+        let mut before = Vec::new();
+        for mask in 0_u32..32 {
+            let mut members = Vec::new();
+            for (bit, node) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
+                if mask & (1 << bit) != 0 {
+                    members.push(node);
+                }
+            }
+            if let Some(&first) = members.first() {
+                members.push(first);
+            }
+            before.push(community(&format!("c{mask}"), &members));
+        }
+        before.push(community("empty", &[]));
+        let after: Vec<Community> = before.iter().rev().cloned().collect();
+        let mut expected = BTreeMap::new();
+        for (left, old) in before.iter().enumerate() {
+            let old_members: BTreeSet<_> = old.members.iter().collect();
+            for (right, new) in after.iter().enumerate() {
+                let new_members: BTreeSet<_> = new.members.iter().collect();
+                let union = old_members.union(&new_members).count();
+                let score = if union == 0 {
+                    1.0
+                } else {
+                    usize_to_f64(old_members.intersection(&new_members).count())
+                        / usize_to_f64(union)
+                };
+                if score >= 0.25 {
+                    expected.insert((left, right), score);
+                }
+            }
+        }
+        assert_eq!(related_overlaps(&before, &after), expected);
+    }
+
+    #[test]
+    fn comparison_should_preserve_thresholds_and_snapshot_order() {
+        let before = snapshot(
+            "before",
+            vec![
+                community("z", &["a", "b", "c", "d"]),
+                community("a", &["a", "b", "c", "d"]),
+                community("stable", &["e", "f", "g", "h"]),
+            ],
+        );
+        let after = snapshot(
+            "after",
+            vec![
+                community("y", &["a"]),
+                community("b", &["b", "c"]),
+                community("stable", &["e", "f", "g", "h", "i"]),
+            ],
+        );
+
+        let delta = compare_community_snapshots(&before, &after);
+        assert_eq!(delta.changes.len(), 4);
+        for split in &delta.changes[..2] {
+            assert_eq!(split.kind, CommunityChangeKind::Split);
+            assert_eq!(split.after, [CommunityId::new("y"), CommunityId::new("b")]);
+            assert_eq!(split.overlap.to_bits(), 0.5_f64.to_bits());
+        }
+        for merge in &delta.changes[2..] {
+            assert_eq!(merge.kind, CommunityChangeKind::Merged);
+            assert_eq!(merge.before, [CommunityId::new("z"), CommunityId::new("a")]);
+        }
+        assert_eq!(delta.changes[3].overlap.to_bits(), 0.25_f64.to_bits());
+    }
+
+    fn check_singleton_comparison(count: usize) {
+        let before = snapshot(
+            "before",
+            (0..count)
+                .map(|index| {
+                    let id = index.to_string();
+                    community(&id, &[&id])
+                })
+                .collect(),
+        );
+        let mut after = snapshot("after", before.communities.clone());
+        after.communities.push(community("added", &["added"]));
+
+        assert_eq!(
+            related_overlaps(&before.communities, &after.communities).len(),
+            count
+        );
+        let delta = compare_community_snapshots(&before, &after);
+        assert_eq!(delta.changes.len(), 1);
+        assert_eq!(delta.changes[0].kind, CommunityChangeKind::Created);
+        assert_eq!(delta.changes[0].after, [CommunityId::new("added")]);
+    }
+
+    #[test]
+    fn comparison_should_store_only_related_singletons() {
+        check_singleton_comparison(1_000);
+    }
+
+    #[test]
+    #[ignore = "run explicitly with --release for the 100k community workload"]
+    fn comparison_should_scale_to_100k_singletons() {
+        check_singleton_comparison(100_000);
     }
 
     #[test]

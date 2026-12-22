@@ -1,4 +1,4 @@
-//! Release-mode extraction acceptance for a representative 5,000-file workspace.
+//! Release-mode extraction and incremental community comparison workloads.
 
 use std::time::{Duration, Instant};
 
@@ -111,6 +111,53 @@ fn representative_workspace_should_scan_5000_files_with_bounded_resources() -> a
     );
     assert_eq!(artifact_samples.len(), FILE_COUNT);
     assert!(summary.discovered_input_count >= FILE_COUNT);
+    Ok(())
+}
+
+#[test]
+#[ignore = "run explicitly with --release for the incremental community workload"]
+fn adding_a_repository_should_compare_21k_communities_within_four_gib() -> anyhow::Result<()> {
+    let temporary = tempfile::tempdir()?;
+    let root = temporary.path();
+    let repository = root.join("initial");
+    std::fs::create_dir(&repository)?;
+    for index in 0..21_400 {
+        std::fs::write(
+            repository.join(format!("type-{index:05}.graphql")),
+            format!("type Type{index:05} {{ id: ID! }}\n"),
+        )?;
+    }
+
+    // Issue #16: comparing two mostly disjoint partitions used to exceed
+    // the worker budget even though the initial scan fit comfortably.
+    let manifest = root.join("code-system-graph.yaml");
+    let database = root.join("graph.db");
+    let config = "version: 1
+name: community-scale
+executionPolicy:
+  maxExtractionWorkers: 1
+  maxWorkerMemoryBytes: 4294967296
+repos:
+  initial:
+    path: initial
+";
+    std::fs::write(&manifest, config)?;
+    let before = scan_workspace(&manifest, &database)?;
+    assert!(before.community_count >= 21_400);
+
+    let added = root.join("added");
+    std::fs::create_dir(&added)?;
+    std::fs::write(added.join("added.graphql"), "type Added { id: ID! }\n")?;
+    std::fs::write(&manifest, format!("{config}  added:\n    path: added\n"))?;
+    let after = scan_workspace(&manifest, &database)?;
+    assert!(!after.reused_snapshot);
+    assert_eq!(after.changed_input_count, 1);
+    assert!(after.community_count > before.community_count);
+    assert_eq!(
+        after.community_delta_count,
+        after.community_count - before.community_count
+    );
+    assert!(after.execution.peak_worker_memory_bytes <= 4_294_967_296);
     Ok(())
 }
 
