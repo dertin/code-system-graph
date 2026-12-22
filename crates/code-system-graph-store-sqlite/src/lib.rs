@@ -527,7 +527,7 @@ impl SqliteStore {
     /// # Errors
     ///
     /// Returns [`StoreError`] if `SQLite` cannot install the progress callback.
-    pub fn interrupt_queries_when<F>(&self, should_interrupt: F) -> Result<(), StoreError>
+    pub fn interrupt_queries_when<F>(&mut self, should_interrupt: F) -> Result<(), StoreError>
     where
         F: FnMut() -> bool + Send + 'static,
     {
@@ -3714,7 +3714,7 @@ mod tests {
     fn query_progress_handler_should_interrupt_expensive_reads()
     -> Result<(), Box<dyn std::error::Error>> {
         let temporary = tempfile::tempdir()?;
-        let store = SqliteStore::open(temporary.path().join("graph.db"))?;
+        let mut store = SqliteStore::open(temporary.path().join("graph.db"))?;
         store.interrupt_queries_when(|| true)?;
 
         let result = store.connection.query_row(

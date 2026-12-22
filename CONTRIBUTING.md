@@ -55,7 +55,7 @@ Registry dependency updates use [cargo-cooldown](https://github.com/dertin/cargo
 `Cargo.lock` does not pick up releases that are too new. Policy lives in `cooldown.toml` at the
 workspace root:
 
-- default cooldown: 14 days for crates.io packages;
+- default cooldown: 4 days for crates.io packages;
 - TLS, SSL, and cryptography-related crates: 2 days (see `[[allow.package]]` entries).
 
 Install once:
