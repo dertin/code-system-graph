@@ -4,6 +4,11 @@ All notable public changes to Code System Graph are documented in this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- Reduced memory use during incremental scans by skipping unrelated community pairs
+  when comparing snapshots ([#16](https://github.com/dertin/code-system-graph/issues/16)).
+
 ### Changed
 
 - Raised the minimum supported Rust version from 1.96.0 to 1.96.1.

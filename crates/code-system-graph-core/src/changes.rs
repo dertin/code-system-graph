@@ -1812,6 +1812,7 @@ mod tests {
     async fn staged_scope_supports_an_unborn_checkout() -> TestResult {
         let repo = tempfile::tempdir()?;
         git(repo.path(), &["init", "-q"])?;
+        git(repo.path(), &["config", "core.autocrlf", "false"])?;
         fs::write(repo.path().join("first.txt"), "first commit\n")?;
         git(repo.path(), &["add", "first.txt"])?;
 

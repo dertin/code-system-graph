@@ -1,4 +1,5 @@
 #![no_main]
+//! Fuzz public request deserialization with bounded inputs.
 
 use code_system_graph_core::{
     ChangeRequest, ContractRequest, DoctorRequest, ExportRequest, ImpactRequest, PullRequestListRequest, SearchRequest, TraversalRequest

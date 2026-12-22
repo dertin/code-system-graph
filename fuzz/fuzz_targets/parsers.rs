@@ -1,4 +1,5 @@
 #![no_main]
+//! Fuzz source and manifest parsers with bounded inputs.
 
 use code_system_graph_core::{
     extract_asyncapi, extract_data_artifact, extract_docker_compose, extract_graphql_document, extract_kubernetes, extract_openapi, extract_package_manifest, extract_protobuf, extract_safe_config, extract_terraform, parse_go_source, parse_java_source, parse_javascript_source, parse_manifest, parse_python_source, parse_rust_source, parse_typescript_source
