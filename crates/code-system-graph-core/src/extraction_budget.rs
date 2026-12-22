@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Extraction payload/cache contract, including exact HTTP consumer symbol associations.
-pub const EXTRACTION_CONTRACT_VERSION: &str = "1.2.1";
+pub const EXTRACTION_CONTRACT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Default maximum input bytes accepted for one artifact-extractor invocation.
 pub const DEFAULT_MAX_INPUT_BYTES_PER_ARTIFACT: u64 = 8_388_608;
