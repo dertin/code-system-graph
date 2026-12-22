@@ -6,7 +6,6 @@ rust-version.workspace = true
 description = "Repository host hook installation and lifecycle for Code System Graph."
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories = ["development-tools", "command-line-utilities"]
@@ -24,11 +23,13 @@ pkg-fmt = "zip"
 atomic-write-file = "0.3.1"
 blake3 = "1.8.7"
 libc = "0.2.190"
-nix = { version = "0.31.3", features = ["fs"] }
 schemars = "1.2.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.151"
 thiserror = "2.0.21"
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.31.3", features = ["fs"] }
 
 [lints]
 workspace = true

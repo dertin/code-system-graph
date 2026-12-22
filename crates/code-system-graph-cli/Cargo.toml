@@ -6,7 +6,6 @@ rust-version.workspace = true
 description = "CLI, MCP, and HTTP delivery for local multi-repository code intelligence."
 license.workspace = true
 repository.workspace = true
-homepage.workspace = true
 readme.workspace = true
 keywords.workspace = true
 categories = ["development-tools", "command-line-utilities"]
@@ -38,7 +37,7 @@ code-system-graph-model = { version = "1.2.1", path = "../code-system-graph-mode
 code-system-graph-store-sqlite = { version = "1.2.1", path = "../code-system-graph-store-sqlite" }
 rmcp = { version = "3.5.0", default-features = false, features = ["base64", "macros", "server", "transport-io"] }
 notify = "8.2.0"
-rusqlite = { version = "0.41.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 schemars = "1.2.2"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.151"
@@ -49,7 +48,7 @@ thiserror = "2.0.21"
 tokio = { version = "1.53.1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-util = { version = "0.7.19", features = ["rt"] }
 tower = { version = "0.5.3", features = ["util", "limit"] }
-tower-http = { version = "0.7.1", features = ["catch-panic", "limit", "sensitive-headers", "set-header", "timeout"] }
+tower-http = { version = "0.6.11", features = ["sensitive-headers"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31.3", features = ["fs", "signal"] }
@@ -67,6 +66,6 @@ workspace = true
 [dev-dependencies]
 jsonschema = { version = "0.58.5", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
-rusqlite = { version = "0.41.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde-saphyr = "1.3.0"
 tempfile = "3.27.0"

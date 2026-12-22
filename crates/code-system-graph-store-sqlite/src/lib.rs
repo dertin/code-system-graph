@@ -2628,7 +2628,7 @@ fn is_read_only_directory_error(error: &StoreError) -> bool {
     matches!(
         error,
         StoreError::Sqlite(rusqlite::Error::SqliteFailure(details, _))
-            if details.extended_code == rusqlite::ffi::SQLITE_READONLY_DIRECTORY
+            if details.extended_code.get() == rusqlite::ffi::SQLITE_READONLY_DIRECTORY
     )
 }
 

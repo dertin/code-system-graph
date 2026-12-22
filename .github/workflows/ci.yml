@@ -100,11 +100,27 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
-        env:
-          # Automatic read-only job token; never replace with a PAT.
-          GITHUB_TOKEN: ${{ github.token }}
-          GITLEAKS_ENABLE_COMMENTS: "false"
+          persist-credentials: false
+      - name: Verify Gitleaks and scan the complete checkout history
+        shell: bash
+        run: |
+          set -euo pipefail
+          (
+            cd "$RUNNER_TEMP"
+            curl --fail --silent --show-error --location --retry 3 \
+              https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+              --output gitleaks.tar.gz
+            echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum --check
+            tar -xzf gitleaks.tar.gz gitleaks
+          )
+          "$RUNNER_TEMP/gitleaks" git --redact --log-opts=HEAD \
+            --report-format=sarif --report-path="$RUNNER_TEMP/results.sarif" .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: gitleaks-results.sarif
+          path: ${{ runner.temp }}/results.sarif
+          if-no-files-found: error
 
   linux-release:
     name: Linux release smoke
