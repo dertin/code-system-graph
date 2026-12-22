@@ -243,7 +243,7 @@ pub(crate) fn cli_operations(version: &str) -> Vec<ProviderOperationCapability> 
     .collect()
 }
 
-/// The structured CLI adapter is validated against `CodeGraph` 1.6.1; pre-releases and other minor
+/// The structured CLI adapter is validated against `CodeGraph` 1.6.1 and 1.6.7; pre-releases and other minor
 /// versions are rejected until their fixtures are captured.
 pub(crate) fn supports_cli_contract(version: &str) -> bool {
     let mut parts = version.trim().trim_start_matches('v').split('.');
@@ -405,8 +405,40 @@ mod tests {
     }
 
     #[test]
+    fn codegraph_1_6_7_should_agree_on_cli_and_mcp_capabilities() {
+        let status: StatusContract = serde_json::from_str(include_str!(
+            "../../../../fixtures/codegraph/1.6.7/status.json"
+        ))
+        .expect("status fixture should parse");
+        let initialize: Value = serde_json::from_str(include_str!(
+            "../../../../fixtures/codegraph/1.6.7/initialize.json"
+        ))
+        .expect("initialize fixture should parse");
+        let tools: Vec<DiscoveredTool> = serde_json::from_str(include_str!(
+            "../../../../fixtures/codegraph/1.6.7/tools-list.json"
+        ))
+        .expect("tools fixture should parse");
+
+        assert_eq!(status.version.as_deref(), Some("1.6.7"));
+        assert_eq!(status.status(), ProviderStatus::Available);
+        assert_eq!(
+            initialize["serverInfo"]["version"].as_str(),
+            status.version.as_deref()
+        );
+        assert_eq!(initialize["protocolVersion"], "2024-11-05");
+        let operations = map_mcp_tools(&tools);
+        assert_eq!(operations.len(), 1);
+        assert_eq!(operations[0].operation, ProviderOperation::LocalContext);
+        assert_eq!(operations[0].public_name, "codegraph_explore");
+        assert_eq!(
+            operations[0].parameters,
+            ["maxFiles", "projectPath", "query"]
+        );
+    }
+
+    #[test]
     fn cli_contract_should_accept_only_validated_versions() {
-        for version in ["1.6.1", "v1.6.1", "1.6.2", " 1.6.10\n"] {
+        for version in ["1.6.1", "v1.6.1", "1.6.2", "1.6.7", " 1.6.10\n"] {
             assert!(
                 supports_cli_contract(version),
                 "{version} should be accepted"

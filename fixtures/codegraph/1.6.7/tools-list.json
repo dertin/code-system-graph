@@ -1,0 +1,22 @@
+[
+  {
+    "name": "codegraph_explore",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "maxFiles": {
+          "type": "number"
+        },
+        "projectPath": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  }
+]

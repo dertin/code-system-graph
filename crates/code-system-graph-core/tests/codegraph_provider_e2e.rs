@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use code_system_graph_core::{
-    AffectedTestsRequest, CodeGraphConfig, CodeGraphProvider, LocalCodeIntelligenceProvider, LocalContextRequest, LocalImpactRequest, LocalNeighborDirection, LocalNeighborsRequest, ProviderBudget, ProviderError, ProviderOperation, ProviderRequest, ProviderStatus, ProviderTransport, ResolveSymbolsRequest
+    AffectedTestsRequest, CodeGraphConfig, CodeGraphProvider, LocalCodeIntelligenceProvider, LocalContextRequest, LocalImpactRequest, LocalNeighborDirection, LocalNeighborsRequest, ProviderBudget, ProviderError, ProviderOperation, ProviderRequest, ProviderStatus, ProviderTransport, ResolveSymbolsRequest, SymbolAnchor, SymbolCorroboration, corroborate_repository
 };
 use code_system_graph_model::RepoId;
 use tempfile::TempDir;
@@ -246,38 +246,41 @@ async fn live_codegraph_1_6_should_match_the_declared_public_contract() {
         .await
         .expect("live CodeGraph probe should succeed");
 
-    assert_eq!(capability.version.as_deref(), Some("1.6.1"));
-    assert!(matches!(
-        capability.status,
-        ProviderStatus::Available | ProviderStatus::Stale
-    ));
-    assert!(capability.operations.iter().any(|operation| {
-        operation.operation == ProviderOperation::LocalContext
-            && operation.transport == ProviderTransport::Mcp
-    }));
+    assert_live_capability(&capability);
 
-    let symbols = provider
-        .resolve_symbols(ResolveSymbolsRequest {
+    let context = provider
+        .build_local_context(LocalContextRequest {
             request: request(),
             query: "CodeGraphProvider".to_owned(),
+            max_files: 2,
         })
         .await
-        .expect("live symbol query should parse");
-    assert!(
-        symbols
-            .symbols
-            .iter()
-            .any(|symbol| symbol.name == "CodeGraphProvider")
-    );
-    provider
-        .get_local_neighbors(LocalNeighborsRequest {
-            request: request(),
-            symbol: "supports_cli_contract".to_owned(),
-            direction: LocalNeighborDirection::Callers,
-        })
-        .await
-        .expect("live callers query should parse");
-    provider
+        .expect("live MCP context should succeed");
+    assert_eq!(context.execution.transport, ProviderTransport::Mcp);
+    assert!(context.content.contains("CodeGraphProvider"));
+
+    assert_live_corroboration(&provider, request()).await;
+    for (symbol, direction) in [
+        ("supports_cli_contract", LocalNeighborDirection::Callers),
+        (
+            "compare_community_snapshots",
+            LocalNeighborDirection::Callees,
+        ),
+    ] {
+        let result = provider
+            .get_local_neighbors(LocalNeighborsRequest {
+                request: request(),
+                symbol: symbol.to_owned(),
+                direction,
+            })
+            .await
+            .expect("live neighbor query should parse");
+        assert!(
+            !result.neighbors.is_empty(),
+            "expected neighbors for {symbol}"
+        );
+    }
+    let impact = provider
         .get_local_impact(LocalImpactRequest {
             request: request(),
             symbol: "supports_cli_contract".to_owned(),
@@ -285,7 +288,8 @@ async fn live_codegraph_1_6_should_match_the_declared_public_contract() {
         })
         .await
         .expect("live impact query should parse");
-    provider
+    assert!(impact.provider_node_count > 0);
+    let affected = provider
         .get_affected_tests(AffectedTestsRequest {
             request: request(),
             changed_files: vec![
@@ -296,4 +300,55 @@ async fn live_codegraph_1_6_should_match_the_declared_public_contract() {
         .await
         .expect("live affected-tests query should parse")
         .expect("CodeGraph 1.6 supports affected tests");
+    assert_eq!(
+        affected.changed_files,
+        ["crates/code-system-graph-core/src/codegraph/contract.rs"]
+    );
+}
+
+fn assert_live_capability(capability: &code_system_graph_core::ProviderCapability) {
+    let expected_version =
+        std::env::var("CSGRAPH_TEST_CODEGRAPH_VERSION").unwrap_or_else(|_| "1.6.7".to_owned());
+    assert_eq!(
+        capability.version.as_deref(),
+        Some(expected_version.as_str())
+    );
+    assert!(
+        capability.degradations.is_empty(),
+        "{:?}",
+        capability.degradations
+    );
+    assert_eq!(capability.status, ProviderStatus::Available);
+    assert!(capability.operations.iter().any(|operation| {
+        operation.operation == ProviderOperation::LocalContext
+            && operation.transport == ProviderTransport::Mcp
+    }));
+}
+
+async fn assert_live_corroboration(provider: &CodeGraphProvider, request: ProviderRequest) {
+    let source_path = "crates/code-system-graph-core/src/codegraph/mod.rs";
+    let declaration = include_str!("../src/codegraph/mod.rs")
+        .lines()
+        .position(|line| line.starts_with("pub struct CodeGraphProvider {"))
+        .expect("provider declaration should exist");
+    let anchor = SymbolAnchor {
+        symbol: "CodeGraphProvider".to_owned(),
+        source_path: source_path.to_owned(),
+        start_line: declaration + 1,
+    };
+    let report = corroborate_repository(
+        provider,
+        request.repo_id,
+        request.project_path,
+        &[anchor],
+        &[],
+        request.budget,
+        request.cancellation,
+    )
+    .await;
+    assert!(report.degradations.is_empty(), "{:?}", report.degradations);
+    assert!(matches!(
+        report.symbols.as_slice(),
+        [SymbolCorroboration::Confirmed { .. }]
+    ));
 }

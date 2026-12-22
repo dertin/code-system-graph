@@ -11,6 +11,7 @@ All notable public changes to Code System Graph are documented in this file.
 
 ### Changed
 
+- Validated the optional CodeGraph provider against 1.6.7 while retaining support for 1.6.1.
 - Raised the minimum supported Rust version from 1.96.0 to 1.96.1.
 - Updated Rust dependencies.
 - Reduced the default dependency cooldown from 14 to 4 days.

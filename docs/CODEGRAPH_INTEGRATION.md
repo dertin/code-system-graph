@@ -175,7 +175,8 @@ All persisted resources and other tools remain source-free.
 
 ## Compatibility matrix
 
-The minimum and currently tested production contract is CodeGraph 1.6.1. The structured CLI
+The minimum supported version is CodeGraph 1.6.1. The current live validation target is
+[CodeGraph 1.6.7](https://github.com/colbymchenry/codegraph/releases/tag/v1.6.7). The structured CLI
 adapter accepts 1.6.1 and later 1.6.x patch releases; earlier versions, pre-releases, and later
 minor versions are reported as incompatible until fixtures and contract tests are added. MCP
 capability discovery remains name/schema-driven, but unknown structured output is never parsed
@@ -183,22 +184,30 @@ speculatively.
 
 | Adapter | Version tested | Capabilities | Result |
 | --- | --- | --- | --- |
-| Public MCP | 1.6.1 | `codegraph_explore`; `query`, `maxFiles`, `projectPath`; protocol `2024-11-05` | Passing |
-| Public CLI JSON | 1.6.1 | status, query, callers, callees, impact, affected | Passing |
+| Public MCP | 1.6.1, 1.6.7 | `codegraph_explore`; `query`, `maxFiles`, `projectPath`; protocol `2024-11-05` | Passing |
+| Public CLI JSON | 1.6.1, 1.6.7 | status, query, callers, callees, impact, affected | Passing |
 | Public CLI text | 1.6.1 | explore context fallback, file context | Passing, opaque and bounded |
 | Process fake | 1.6.1 contract | success, invalid MCP, timeout, cancellation, output cap | Passing |
-| Live host smoke | 1.6.1 | initialize, tools/list, status, capability mapping, query, callers, impact, affected | Passing |
+| Live host smoke | 1.6.7 | initialize, tools/list, status, MCP context, query, callers, callees, impact, affected | Passing |
 
-The versioned fixtures under `fixtures/codegraph/1.6.1/` are captured from CodeGraph 1.6.1 and
-parsed by the contract tests; degradation fixtures cover missing indexes, stale indexes, missing
-optional tools, invalid MCP responses, and oversized output. The live smoke test is ignored by
-default and runs against an explicitly indexed checkout of this repository:
+The fixtures in `fixtures/codegraph/1.6.1/` cover the minimum contract. The 1.6.7 fixtures
+retain the fields needed to check CLI status, MCP initialization and tool discovery, excluding
+local paths, timestamps, instructions and icons. The live test also calls the provider and
+requires an available index with no reported degradation.
+
+To test an already indexed checkout of this repository on Unix, run from the repository root.
+If `codegraph status --json` reports `index.reindexRecommended: true`, rebuild that index with
+`codegraph index .` before running the test.
 
 ```bash
-cargo test -p code-system-graph-core --test codegraph_provider_e2e -- --ignored
+codegraph sync .
+cargo test --locked -p code-system-graph-core --test codegraph_provider_e2e -- --include-ignored
 ```
 
-Operation selection for 1.6.1 is:
+For another supported patch, set `CSGRAPH_TEST_CODEGRAPH_VERSION` to the exact installed
+version for the test command. This only changes the expected test version.
+
+Operation selection for supported 1.6.x versions is:
 
 - local context: MCP `codegraph_explore`, then CLI `explore` fallback;
 - symbol resolution: CLI `query --json`;
