@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -7,12 +5,12 @@ use crate::{
     LocalNeighbor, ProviderOperation, ProviderOperationCapability, ProviderStatus, ProviderTransport, ResolvedSymbol
 };
 
+pub(super) const CODEGRAPH_VERSION: &str = "1.6.7";
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct DiscoveredTool {
     pub(crate) name: String,
-    #[serde(default)]
-    pub(crate) description: String,
     pub(crate) input_schema: Value,
 }
 
@@ -20,7 +18,7 @@ pub(crate) struct DiscoveredTool {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct StatusContract {
     pub(crate) initialized: bool,
-    pub(crate) version: Option<String>,
+    pub(crate) version: String,
     #[serde(default)]
     pub(crate) pending_changes: Option<PendingChangesContract>,
     #[serde(default)]
@@ -42,6 +40,7 @@ pub(crate) struct PendingChangesContract {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct IndexContract {
+    built_with_version: Option<String>,
     #[serde(default)]
     reindex_recommended: bool,
     #[serde(default)]
@@ -50,19 +49,22 @@ pub(crate) struct IndexContract {
 
 impl StatusContract {
     pub(crate) fn status(&self) -> ProviderStatus {
+        if !supports_cli_contract(&self.version) {
+            return ProviderStatus::Incompatible;
+        }
         if !self.initialized {
             return ProviderStatus::IndexMissing;
+        }
+        let Some(index) = &self.index else {
+            return ProviderStatus::Incompatible;
+        };
+        if index.built_with_version.as_deref() != Some(CODEGRAPH_VERSION) {
+            return ProviderStatus::Incompatible;
         }
         let has_pending_changes = self.pending_changes.as_ref().is_some_and(|changes| {
             changes.added > 0 || changes.modified > 0 || changes.removed > 0
         });
-        let stale_index = self.index.as_ref().is_none_or(|index| {
-            index.reindex_recommended
-                || index
-                    .state
-                    .as_deref()
-                    .is_some_and(|state| !state.is_empty() && state != "complete")
-        });
+        let stale_index = index.reindex_recommended || index.state.as_deref() != Some("complete");
         if has_pending_changes || self.worktree_mismatch.is_some() || stale_index {
             ProviderStatus::Stale
         } else {
@@ -156,54 +158,22 @@ pub(crate) struct AffectedTestsContract {
     pub(crate) total_dependents_traversed: usize,
 }
 
-pub(crate) fn map_mcp_tools(tools: &[DiscoveredTool]) -> Vec<ProviderOperationCapability> {
-    let mut operations = BTreeMap::new();
-    for tool in tools {
-        let parameters = schema_parameters(&tool.input_schema);
-        let name = tool.name.to_ascii_lowercase();
-        let description = tool.description.to_ascii_lowercase();
-        let searchable = format!("{name} {description}");
-        let operation = if supports_parameter(&parameters, &["query"])
-            && contains_any(&searchable, &["explore", "context", "source"])
-        {
-            Some(ProviderOperation::LocalContext)
-        } else if supports_parameter(&parameters, &["query", "search", "symbol"])
-            && contains_any(&searchable, &["query", "search", "resolve", "symbol"])
-        {
-            Some(ProviderOperation::ResolveSymbols)
-        } else if supports_parameter(&parameters, &["symbol", "name"])
-            && contains_any(&searchable, &["caller", "callee", "neighbor"])
-        {
-            Some(ProviderOperation::LocalNeighbors)
-        } else if supports_parameter(&parameters, &["symbol", "name"])
-            && searchable.contains("impact")
-        {
-            Some(ProviderOperation::LocalImpact)
-        } else if supports_parameter(&parameters, &["files", "changedFiles"])
-            && contains_any(&searchable, &["affected", "test"])
-        {
-            Some(ProviderOperation::AffectedTests)
-        } else {
-            None
-        };
-        if let Some(operation) = operation {
-            operations
-                .entry(operation)
-                .or_insert_with(|| ProviderOperationCapability {
-                    operation,
-                    transport: ProviderTransport::Mcp,
-                    public_name: tool.name.clone(),
-                    parameters,
-                });
-        }
-    }
-    operations.into_values().collect()
+pub(super) fn explore_tool(tools: &[DiscoveredTool]) -> Option<&DiscoveredTool> {
+    tools.iter().find(|tool| {
+        let schema = &tool.input_schema;
+        let properties = &schema["properties"];
+        tool.name == "codegraph_explore"
+            && schema["type"] == "object"
+            && properties["query"]["type"] == "string"
+            && properties["maxFiles"]["type"] == "number"
+            && properties["projectPath"]["type"] == "string"
+            && schema["required"]
+                .as_array()
+                .is_some_and(|required| required.len() == 1 && required[0] == "query")
+    })
 }
 
-pub(crate) fn cli_operations(version: &str) -> Vec<ProviderOperationCapability> {
-    if !supports_cli_contract(version) {
-        return Vec::new();
-    }
+pub(super) fn operations(tools: &[DiscoveredTool]) -> Vec<ProviderOperationCapability> {
     [
         (
             ProviderOperation::ResolveSymbols,
@@ -232,47 +202,31 @@ pub(crate) fn cli_operations(version: &str) -> Vec<ProviderOperationCapability> 
         ),
     ]
     .into_iter()
-    .map(
-        |(operation, public_name, parameters)| ProviderOperationCapability {
+    .map(|(operation, public_name, parameters)| {
+        if operation == ProviderOperation::LocalContext
+            && let Some(tool) = explore_tool(tools)
+        {
+            return ProviderOperationCapability {
+                operation,
+                transport: ProviderTransport::Mcp,
+                public_name: tool.name.clone(),
+                parameters: ["maxFiles", "projectPath", "query"]
+                    .map(str::to_owned)
+                    .into(),
+            };
+        }
+        ProviderOperationCapability {
             operation,
             transport: ProviderTransport::Cli,
             public_name: public_name.to_owned(),
             parameters: parameters.iter().map(|value| (*value).to_owned()).collect(),
-        },
-    )
+        }
+    })
     .collect()
 }
 
-/// The structured CLI adapter is validated against `CodeGraph` 1.6.1 and 1.6.7; pre-releases and other minor
-/// versions are rejected until their fixtures are captured.
-pub(crate) fn supports_cli_contract(version: &str) -> bool {
-    let mut parts = version.trim().trim_start_matches('v').split('.');
-    let (Some(major), Some(minor), Some(patch), None) =
-        (parts.next(), parts.next(), parts.next(), parts.next())
-    else {
-        return false;
-    };
-    major == "1" && minor == "6" && patch.parse::<u32>().is_ok_and(|patch| patch >= 1)
-}
-
-fn schema_parameters(schema: &Value) -> Vec<String> {
-    let mut parameters = schema
-        .get("properties")
-        .and_then(Value::as_object)
-        .map(|properties| properties.keys().cloned().collect::<Vec<_>>())
-        .unwrap_or_default();
-    parameters.sort();
-    parameters
-}
-
-fn supports_parameter(parameters: &[String], candidates: &[&str]) -> bool {
-    candidates
-        .iter()
-        .any(|candidate| parameters.iter().any(|parameter| parameter == candidate))
-}
-
-fn contains_any(value: &str, candidates: &[&str]) -> bool {
-    candidates.iter().any(|candidate| value.contains(candidate))
+pub(super) fn supports_cli_contract(version: &str) -> bool {
+    version == CODEGRAPH_VERSION
 }
 
 #[cfg(test)]
@@ -280,51 +234,26 @@ mod tests {
     use serde_json::Value;
 
     use super::{
-        AffectedTestsContract, DiscoveredTool, ImpactContract, NeighborsContract, StatusContract, SymbolQueryContract, map_mcp_tools, supports_cli_contract
+        AffectedTestsContract, CODEGRAPH_VERSION, DiscoveredTool, ImpactContract, NeighborsContract, StatusContract, SymbolQueryContract, explore_tool, operations, supports_cli_contract
     };
     use crate::{ProviderOperation, ProviderStatus};
 
     #[test]
-    fn codegraph_1_6_tools_should_map_context_by_name_and_schema() {
-        let tools: Vec<DiscoveredTool> = serde_json::from_str(include_str!(
-            "../../../../fixtures/codegraph/1.6.1/tools-list.json"
-        ))
-        .expect("fixture should be valid");
-        let operations = map_mcp_tools(&tools);
-
-        assert_eq!(operations.len(), 1);
-        assert_eq!(operations[0].operation, ProviderOperation::LocalContext);
-        assert!(operations[0].parameters.contains(&"projectPath".to_owned()));
-    }
-
-    #[test]
-    fn codegraph_1_6_initialize_should_negotiate_the_tested_protocol() {
-        let initialize: Value = serde_json::from_str(include_str!(
-            "../../../../fixtures/codegraph/1.6.1/initialize.json"
-        ))
-        .expect("fixture should be valid");
-
-        assert_eq!(initialize["protocolVersion"], "2024-11-05");
-        assert_eq!(initialize["serverInfo"]["version"], "1.6.1");
-        assert!(initialize["capabilities"]["tools"].is_object());
-    }
-
-    #[test]
-    fn codegraph_1_6_cli_json_should_match_the_structured_contracts() {
+    fn codegraph_1_6_7_cli_json_should_match_the_structured_contracts() {
         let symbols: Vec<SymbolQueryContract> = serde_json::from_str(include_str!(
-            "../../../../fixtures/codegraph/1.6.1/query.json"
+            "../../../../fixtures/codegraph/1.6.7/query.json"
         ))
         .expect("query fixture should parse");
         let neighbors: NeighborsContract = serde_json::from_str(include_str!(
-            "../../../../fixtures/codegraph/1.6.1/neighbors.json"
+            "../../../../fixtures/codegraph/1.6.7/neighbors.json"
         ))
         .expect("neighbors fixture should parse");
         let impact: ImpactContract = serde_json::from_str(include_str!(
-            "../../../../fixtures/codegraph/1.6.1/impact.json"
+            "../../../../fixtures/codegraph/1.6.7/impact.json"
         ))
         .expect("impact fixture should parse");
         let affected: AffectedTestsContract = serde_json::from_str(include_str!(
-            "../../../../fixtures/codegraph/1.6.1/affected.json"
+            "../../../../fixtures/codegraph/1.6.7/affected.json"
         ))
         .expect("affected fixture should parse");
 
@@ -339,17 +268,30 @@ mod tests {
                 symbol.file_path.as_str(),
                 symbol.start_line
             ),
-            ("scan_workspace", "src/lib.rs", 3)
+            (
+                "CodeGraphProvider",
+                "crates/code-system-graph-core/src/codegraph/mod.rs",
+                50
+            )
         );
-        assert_eq!(neighbors.symbol, "discover");
+        assert_eq!(neighbors.symbol, "supports_cli_contract");
         assert_eq!(neighbors.callers.len(), 1);
-        assert_eq!(neighbors.callers[0].name, "scan_workspace");
+        assert_eq!(neighbors.callers[0].name, "status");
         assert!(neighbors.callees.is_empty());
-        assert_eq!((impact.symbol.as_str(), impact.depth), ("discover", 2));
+        assert_eq!(
+            (impact.symbol.as_str(), impact.depth),
+            ("supports_cli_contract", 1)
+        );
         assert_eq!(impact.node_count, impact.affected.len());
-        assert_eq!(affected.changed_files, ["src/provider.ts"]);
-        assert_eq!(affected.affected_tests, ["tests/provider.test.ts"]);
-        assert_eq!(affected.total_dependents_traversed, 1);
+        assert_eq!(
+            affected.changed_files,
+            ["crates/code-system-graph-core/src/codegraph/contract.rs"]
+        );
+        assert_eq!(
+            affected.affected_tests,
+            ["crates/code-system-graph-core/tests/codegraph_provider_e2e.rs"]
+        );
+        assert!(affected.total_dependents_traversed > 0);
     }
 
     #[test]
@@ -359,7 +301,7 @@ mod tests {
         ))
         .expect("fixture should be valid");
 
-        assert_eq!(map_mcp_tools(&tools), Vec::new());
+        assert!(explore_tool(&tools).is_none());
     }
 
     #[test]
@@ -382,26 +324,15 @@ mod tests {
         let status: StatusContract = serde_json::from_str(
             r#"{
                 "initialized": true,
-                "version": "1.6.1",
+                "version": "1.6.7",
                 "worktreeMismatch": null,
                 "pendingChanges": {"added": 0, "modified": 0, "removed": 0},
-                "index": {"reindexRecommended": true, "state": null}
+                "index": {"builtWithVersion": "1.6.7", "reindexRecommended": true, "state": null}
             }"#,
         )
         .expect("live-compatible status should parse");
 
         assert_eq!(status.status(), ProviderStatus::Stale);
-    }
-
-    #[test]
-    fn status_contract_should_recognize_current_index() {
-        let status: StatusContract = serde_json::from_str(include_str!(
-            "../../../../fixtures/codegraph/1.6.1/status.json"
-        ))
-        .expect("fixture should be valid");
-
-        assert_eq!(status.version.as_deref(), Some("1.6.1"));
-        assert_eq!(status.status(), ProviderStatus::Available);
     }
 
     #[test]
@@ -419,39 +350,46 @@ mod tests {
         ))
         .expect("tools fixture should parse");
 
-        assert_eq!(status.version.as_deref(), Some("1.6.7"));
+        assert_eq!(status.version, CODEGRAPH_VERSION);
         assert_eq!(status.status(), ProviderStatus::Available);
         assert_eq!(
             initialize["serverInfo"]["version"].as_str(),
-            status.version.as_deref()
+            Some(status.version.as_str())
         );
         assert_eq!(initialize["protocolVersion"], "2024-11-05");
-        let operations = map_mcp_tools(&tools);
-        assert_eq!(operations.len(), 1);
-        assert_eq!(operations[0].operation, ProviderOperation::LocalContext);
-        assert_eq!(operations[0].public_name, "codegraph_explore");
-        assert_eq!(
-            operations[0].parameters,
-            ["maxFiles", "projectPath", "query"]
-        );
+        assert!(initialize["capabilities"]["tools"].is_object());
+        let operations = operations(&tools);
+        let context = operations
+            .iter()
+            .find(|operation| operation.operation == ProviderOperation::LocalContext)
+            .expect("context should be available");
+        assert_eq!(context.public_name, "codegraph_explore");
+        assert_eq!(context.parameters, ["maxFiles", "projectPath", "query"]);
+    }
+
+    #[test]
+    fn similar_tools_and_incomplete_schemas_are_not_explore() {
+        let mut tools: Vec<DiscoveredTool> = serde_json::from_str(include_str!(
+            "../../../../fixtures/codegraph/1.6.7/tools-list.json"
+        ))
+        .expect("tools fixture should parse");
+        tools[0].name = "explore_source".to_owned();
+        assert!(explore_tool(&tools).is_none());
+        tools[0].name = "codegraph_explore".to_owned();
+        tools[0].input_schema["properties"]["projectPath"] = Value::Null;
+        assert!(explore_tool(&tools).is_none());
     }
 
     #[test]
     fn cli_contract_should_accept_only_validated_versions() {
-        for version in ["1.6.1", "v1.6.1", "1.6.2", "1.6.7", " 1.6.10\n"] {
-            assert!(
-                supports_cli_contract(version),
-                "{version} should be accepted"
-            );
-        }
+        assert!(supports_cli_contract("1.6.7"));
         for version in [
-            "1.5.0",
-            "1.6",
-            "1.6.0",
-            "1.6.1-rc.1",
-            "1.6.1.0",
+            "1.6.6",
+            "1.6.8",
+            "1.6.7-rc.1",
+            "v1.6.7",
+            "1.6.7.0",
             "1.7.0",
-            "2.6.1",
             "",
         ] {
             assert!(

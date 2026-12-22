@@ -1,0 +1,11 @@
+{
+  "symbol": "supports_cli_contract",
+  "callers": [
+    {
+      "name": "status",
+      "kind": "method",
+      "filePath": "crates/code-system-graph-core/src/codegraph/contract.rs",
+      "startLine": 51
+    }
+  ]
+}

@@ -3,9 +3,9 @@
 Use this reference only for graph maintenance, repository onboarding,
 configuration, freshness diagnosis, or scan-limit failures.
 
-Inspect the installed `csgraph` and `codegraph` versions rather than assuming a
-specific release is active. Use the official documentation for those versions
-and their live CLI help when behavior differs.
+Inspect the installed `csgraph` and `codegraph` versions. This integration requires
+CodeGraph 1.6.7 and indexes built with that version. If a version differs, report
+the mismatch before requesting local enrichment.
 
 ## Inspect and refresh
 

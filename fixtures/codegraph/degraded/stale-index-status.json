@@ -1,6 +1,6 @@
 {
   "initialized": true,
-  "version": "1.6.1",
+  "version": "1.6.7",
   "projectPath": "/fixture/stale",
   "indexPath": "/fixture/stale/.codegraph",
   "lastIndexed": "2026-07-28T00:00:00.000Z",
@@ -11,9 +11,9 @@
   },
   "worktreeMismatch": null,
   "index": {
-    "builtWithVersion": "1.6.1",
-    "builtWithExtractionVersion": 27,
-    "currentExtractionVersion": 27,
+    "builtWithVersion": "1.6.7",
+    "builtWithExtractionVersion": 30,
+    "currentExtractionVersion": 30,
     "reindexRecommended": false,
     "state": "complete",
     "pendingRefs": 0

@@ -1,0 +1,43 @@
+{
+  "symbol": "supports_cli_contract",
+  "depth": 1,
+  "nodeCount": 6,
+  "affected": [
+    {
+      "name": "supports_cli_contract",
+      "kind": "function",
+      "filePath": "crates/code-system-graph-core/src/codegraph/contract.rs",
+      "startLine": 231
+    },
+    {
+      "name": "cli_contract_should_accept_only_validated_versions",
+      "kind": "function",
+      "filePath": "crates/code-system-graph-core/src/codegraph/contract.rs",
+      "startLine": 374
+    },
+    {
+      "name": "status",
+      "kind": "method",
+      "filePath": "crates/code-system-graph-core/src/codegraph/contract.rs",
+      "startLine": 51
+    },
+    {
+      "name": "inspect_cli",
+      "kind": "method",
+      "filePath": "crates/code-system-graph-core/src/codegraph/mod.rs",
+      "startLine": 180
+    },
+    {
+      "name": "contract.rs",
+      "kind": "file",
+      "filePath": "crates/code-system-graph-core/src/codegraph/contract.rs",
+      "startLine": 1
+    },
+    {
+      "name": "mod.rs",
+      "kind": "file",
+      "filePath": "crates/code-system-graph-core/src/codegraph/mod.rs",
+      "startLine": 1
+    }
+  ]
+}

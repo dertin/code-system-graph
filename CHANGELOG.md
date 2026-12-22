@@ -4,6 +4,20 @@ All notable public changes to Code System Graph are documented in this file.
 
 ## [Unreleased]
 
+### Breaking changes
+
+- Optional CodeGraph enrichment requires exactly 1.6.7. Rebuild indexes created by
+  other versions with `codegraph index <repo>` using 1.6.7.
+- Rust callers now set `RepositoryConfig.use_gitignore` directly and use
+  `parse_manifest` and `resolve_repository_config`. Removed `ManifestExtensions`,
+  `parse_manifest_with_extensions` and `resolve_repository_config_with_use_gitignore`.
+- Use `show_config` and `ConfigReport` instead of `show_extended_config` and
+  `ExtendedConfigReport`. The redundant `ExecutionPolicyReport` alias is removed.
+  The JSON output of `csgraph config show` is unchanged.
+- Pass `FtsSearchState` as the third argument to `search`. Removed
+  `search_with_fts_state`. Use `ExecutionPolicy::scan_fingerprint` with the effective
+  corroboration limit in place of `fingerprint_with_codegraph_limit`.
+
 ### Fixed
 
 - Reduced memory use during incremental scans by skipping unrelated community pairs
@@ -11,7 +25,6 @@ All notable public changes to Code System Graph are documented in this file.
 
 ### Changed
 
-- Validated the optional CodeGraph provider against 1.6.7 while retaining support for 1.6.1.
 - Raised the minimum supported Rust version from 1.96.0 to 1.96.1.
 - Updated Rust dependencies.
 - Reduced the default dependency cooldown from 14 to 4 days.

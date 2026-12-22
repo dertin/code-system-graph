@@ -1,0 +1,9 @@
+{
+  "changedFiles": [
+    "crates/code-system-graph-core/src/codegraph/contract.rs"
+  ],
+  "affectedTests": [
+    "crates/code-system-graph-core/tests/codegraph_provider_e2e.rs"
+  ],
+  "totalDependentsTraversed": 10
+}

@@ -23,15 +23,10 @@ repository-local implementation detail and CodeGraph corroboration are unavailab
 
 ### 1. Install the CodeGraph CLI
 
-On macOS or Linux, use the official installer:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.sh | sh
-codegraph --version
-```
-
-Windows and npm installation commands are available in the
-[CodeGraph installation guide](https://github.com/colbymchenry/codegraph#1-install-the-cli).
+Install [CodeGraph 1.6.7](https://github.com/colbymchenry/codegraph/releases/tag/v1.6.7)
+for your platform. Run `codegraph --version` and verify that it prints exactly `1.6.7`.
+If an existing index was built with a different version, rebuild it with
+`codegraph index <repo>` using 1.6.7 before enabling enrichment.
 
 You do not need to run `codegraph install` for this integration. That command registers a separate
 CodeGraph MCP server with an agent; Code System Graph starts the provider itself.
@@ -175,24 +170,23 @@ All persisted resources and other tools remain source-free.
 
 ## Compatibility matrix
 
-The minimum supported version is CodeGraph 1.6.1. The current live validation target is
-[CodeGraph 1.6.7](https://github.com/colbymchenry/codegraph/releases/tag/v1.6.7). The structured CLI
-adapter accepts 1.6.1 and later 1.6.x patch releases; earlier versions, pre-releases, and later
-minor versions are reported as incompatible until fixtures and contract tests are added. MCP
-capability discovery remains name/schema-driven, but unknown structured output is never parsed
-speculatively.
+Only CodeGraph 1.6.7 is supported. The CLI version, JSON status version and
+`index.builtWithVersion` must all match. An incompatible installation or index
+exposes no local operations. Every MCP connection also checks `serverInfo.version`
+before listing tools. If the server version or tool schema differs, local context
+can only use the verified 1.6.7 CLI.
 
 | Adapter | Version tested | Capabilities | Result |
 | --- | --- | --- | --- |
-| Public MCP | 1.6.1, 1.6.7 | `codegraph_explore`; `query`, `maxFiles`, `projectPath`; protocol `2024-11-05` | Passing |
-| Public CLI JSON | 1.6.1, 1.6.7 | status, query, callers, callees, impact, affected | Passing |
-| Public CLI text | 1.6.1 | explore context fallback, file context | Passing, opaque and bounded |
-| Process fake | 1.6.1 contract | success, invalid MCP, timeout, cancellation, output cap | Passing |
+| Public MCP | 1.6.7 | `codegraph_explore`; `query`, `maxFiles`, `projectPath`; protocol `2024-11-05` | Passing |
+| Public CLI JSON | 1.6.7 | status, query, callers, callees, impact, affected | Passing |
+| Public CLI text | 1.6.7 | explore context fallback | Passing with the process fake |
+| Process fake | 1.6.7 contract | success, invalid MCP, timeout, cancellation, output cap | Passing |
 | Live host smoke | 1.6.7 | initialize, tools/list, status, MCP context, query, callers, callees, impact, affected | Passing |
 
-The fixtures in `fixtures/codegraph/1.6.1/` cover the minimum contract. The 1.6.7 fixtures
-retain the fields needed to check CLI status, MCP initialization and tool discovery, excluding
-local paths, timestamps, instructions and icons. The live test also calls the provider and
+The fixtures in `fixtures/codegraph/1.6.7/` retain the public fields used by the
+adapter for status, MCP initialization, tool discovery and structured CLI queries.
+The live test also calls the provider and
 requires an available index with no reported degradation.
 
 To test an already indexed checkout of this repository on Unix, run from the repository root.
@@ -204,10 +198,7 @@ codegraph sync .
 cargo test --locked -p code-system-graph-core --test codegraph_provider_e2e -- --include-ignored
 ```
 
-For another supported patch, set `CSGRAPH_TEST_CODEGRAPH_VERSION` to the exact installed
-version for the test command. This only changes the expected test version.
-
-Operation selection for supported 1.6.x versions is:
+The adapter selects these operations for 1.6.7.
 
 - local context: MCP `codegraph_explore`, then CLI `explore` fallback;
 - symbol resolution: CLI `query --json`;

@@ -231,10 +231,10 @@ reuse unchanged extraction results.
 
 ### 4. Add repository-level CodeGraph context (optional)
 
-Install the independent CodeGraph CLI from its official repository:
+Install [CodeGraph 1.6.7](https://github.com/colbymchenry/codegraph/releases/tag/v1.6.7).
+This is the only supported version. Verify that the command below prints `1.6.7`.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.sh | sh
 codegraph --version
 ```
 

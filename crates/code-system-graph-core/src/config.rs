@@ -194,22 +194,6 @@ pub fn resolve_repository_config(
     checkout_path: &Path,
     workspace: &RepositoryConfig,
 ) -> Result<EffectiveRepositoryConfig, ConfigError> {
-    resolve_repository_config_with_use_gitignore(checkout_path, workspace, None)
-}
-
-/// Resolves repository configuration with an additive workspace-level `.gitignore` choice.
-///
-/// This companion API keeps [`RepositoryConfig`] exhaustively constructible for patch-version
-/// source compatibility.
-///
-/// # Errors
-///
-/// Returns the same errors as [`resolve_repository_config`].
-pub fn resolve_repository_config_with_use_gitignore(
-    checkout_path: &Path,
-    workspace: &RepositoryConfig,
-    workspace_use_gitignore: Option<bool>,
-) -> Result<EffectiveRepositoryConfig, ConfigError> {
     let checkout = CapabilityDir::open(checkout_path)
         .map_err(|error| map_capability_error(error, checkout_path, LOCAL_CONFIG_NAME))?;
     let local_relative = Path::new(LOCAL_CONFIG_NAME);
@@ -233,12 +217,7 @@ pub fn resolve_repository_config_with_use_gitignore(
         }
     };
 
-    let ignore_policy = resolve_ignore_policy(
-        checkout_path,
-        workspace,
-        workspace_use_gitignore,
-        local.as_ref(),
-    )?;
+    let ignore_policy = resolve_ignore_policy(checkout_path, workspace, local.as_ref())?;
     let (openapi, openapi_source) = if let Some(openapi) = &workspace.openapi {
         (vec![openapi.clone()], ConfigSource::WorkspaceManifest)
     } else if let Some(openapi) = local.as_ref().and_then(|config| config.openapi.clone()) {
@@ -504,7 +483,6 @@ fn select_flag(workspace: Option<bool>, local: Option<bool>) -> (bool, ConfigSou
 fn resolve_ignore_policy(
     checkout_path: &Path,
     workspace: &RepositoryConfig,
-    workspace_use_gitignore: Option<bool>,
     local: Option<&RepositoryLocalConfig>,
 ) -> Result<IgnorePolicy, ConfigError> {
     let (excludes, excludes_source) = select_patterns(
@@ -516,7 +494,7 @@ fn resolve_ignore_policy(
         local.and_then(|config| config.include_defaults.as_ref()),
     );
     let (use_gitignore, use_gitignore_source) = select_flag(
-        workspace_use_gitignore,
+        workspace.use_gitignore,
         local.and_then(|config| config.use_gitignore),
     );
     IgnorePolicy::with_gitignore(
@@ -538,9 +516,7 @@ fn resolve_ignore_policy(
 mod tests {
     use std::fs;
 
-    use super::{
-        ConfigError, ConfigSource, resolve_repository_config, resolve_repository_config_with_use_gitignore
-    };
+    use super::{ConfigError, ConfigSource, resolve_repository_config};
     use crate::{HttpConsumerConfig, RepositoryConfig};
 
     #[test]
@@ -563,6 +539,7 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: None,
+            use_gitignore: None,
             authorities: None,
         };
 
@@ -601,6 +578,7 @@ mod tests {
             implementations: None,
             excludes: Some(vec!["workspace/**".to_owned()]),
             include_defaults: Some(Vec::new()),
+            use_gitignore: None,
             authorities: None,
         };
 
@@ -639,14 +617,11 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: None,
+            use_gitignore: Some(false),
             authorities: None,
         };
 
-        let resolved = resolve_repository_config_with_use_gitignore(
-            repository.path(),
-            &workspace,
-            Some(false),
-        )?;
+        let resolved = resolve_repository_config(repository.path(), &workspace)?;
 
         assert!(!resolved.ignore_policy.use_gitignore());
         assert_eq!(
@@ -672,6 +647,7 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: None,
+            use_gitignore: None,
             authorities: None,
         };
 
@@ -701,14 +677,11 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: None,
+            use_gitignore: Some(true),
             authorities: None,
         };
 
-        let resolved = resolve_repository_config_with_use_gitignore(
-            repository.path(),
-            &workspace,
-            Some(true),
-        )?;
+        let resolved = resolve_repository_config(repository.path(), &workspace)?;
 
         assert_eq!(resolved.openapi, vec!["openapi.json"]);
         Ok(())
@@ -726,6 +699,7 @@ mod tests {
             implementations: None,
             excludes: Some(vec!["coverage/**".to_owned()]),
             include_defaults: Some(vec!["vendor/internal-sdk/**".to_owned()]),
+            use_gitignore: None,
             authorities: None,
         };
         let redundant = RepositoryConfig {
@@ -761,6 +735,7 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: Some(vec!["vendor/internal-sdk/**".to_owned()]),
+            use_gitignore: None,
             authorities: None,
         };
 
@@ -794,6 +769,7 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: None,
+            use_gitignore: None,
             authorities: None,
         };
 
@@ -824,6 +800,7 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: None,
+            use_gitignore: None,
             authorities: None,
         };
 
@@ -849,6 +826,7 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: None,
+            use_gitignore: None,
             authorities: None,
         };
 
@@ -877,6 +855,7 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: None,
+            use_gitignore: None,
             authorities: None,
         };
 
@@ -907,6 +886,7 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: None,
+            use_gitignore: None,
             authorities: None,
         };
 
@@ -929,6 +909,7 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: None,
+            use_gitignore: None,
             authorities: None,
         };
 
@@ -949,6 +930,7 @@ mod tests {
             implementations: None,
             excludes: None,
             include_defaults: None,
+            use_gitignore: None,
             authorities: None,
         };
         let mut resolved = resolve_repository_config(repository.path(), &workspace)?;

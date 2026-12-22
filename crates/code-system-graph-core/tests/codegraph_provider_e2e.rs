@@ -77,7 +77,7 @@ async fn provider_should_probe_mcp_and_execute_all_supported_operations() {
         .expect("probe should succeed");
 
     assert_eq!(capability.status, ProviderStatus::Available);
-    assert_eq!(capability.version.as_deref(), Some("1.6.1"));
+    assert_eq!(capability.version.as_deref(), Some("1.6.7"));
     assert!(capability.operations.iter().any(|operation| {
         operation.operation == ProviderOperation::LocalContext
             && operation.transport == ProviderTransport::Mcp
@@ -139,8 +139,62 @@ async fn provider_should_probe_mcp_and_execute_all_supported_operations() {
         })
         .await
         .expect("affected-tests query should succeed")
-        .expect("CodeGraph 1.6 supports affected tests");
+        .expect("CodeGraph 1.6.7 supports affected tests");
     assert_eq!(tests.affected_tests, vec!["tests/anchor.rs"]);
+}
+
+#[tokio::test]
+async fn incompatible_versions_must_not_expose_or_execute_operations() {
+    for mode in ["old-cli", "old-status", "old-index"] {
+        let test = TestProvider::new(mode);
+        let request = || test.request(Duration::from_secs(2), 64 * 1024);
+        let capability = test.provider.probe(request()).await.expect("probe");
+        assert_eq!(capability.status, ProviderStatus::Incompatible, "{mode}");
+        assert_eq!(capability.operations, []);
+        assert_eq!(capability.tools, Vec::<String>::new());
+        assert_eq!(
+            test.provider.index_status(request()).await,
+            Ok(ProviderStatus::Incompatible)
+        );
+        let context = test
+            .provider
+            .build_local_context(LocalContextRequest {
+                request: request(),
+                query: "anchor".to_owned(),
+                max_files: 4,
+            })
+            .await;
+        assert!(
+            matches!(context, Err(ProviderError::InvalidResponse { .. })),
+            "{mode}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn mismatched_mcp_must_only_use_the_validated_cli() {
+    let test = TestProvider::new("other-mcp");
+    let request = || test.request(Duration::from_secs(2), 64 * 1024);
+    let capability = test.provider.probe(request()).await.expect("probe");
+    assert_eq!(capability.tools, Vec::<String>::new());
+    assert!(
+        capability
+            .operations
+            .iter()
+            .all(|op| op.transport == ProviderTransport::Cli)
+    );
+    assert_eq!(capability.degradations.len(), 1);
+    assert_eq!(capability.degradations[0].kind, "invalid_response");
+    let context = test
+        .provider
+        .build_local_context(LocalContextRequest {
+            request: request(),
+            query: "anchor".to_owned(),
+            max_files: 4,
+        })
+        .await
+        .expect("validated CLI fallback");
+    assert_eq!(context.execution.transport, ProviderTransport::Cli);
 }
 
 #[tokio::test]
@@ -215,7 +269,7 @@ async fn cli_should_enforce_cancellation_and_output_caps() {
     let limited = large
         .provider
         .resolve_symbols(ResolveSymbolsRequest {
-            request: large.request(Duration::from_secs(2), 128),
+            request: large.request(Duration::from_secs(2), 1024),
             query: "anchor".to_owned(),
         })
         .await;
@@ -224,7 +278,7 @@ async fn cli_should_enforce_cancellation_and_output_caps() {
 
 #[tokio::test]
 #[ignore = "requires a user-installed and explicitly indexed CodeGraph checkout"]
-async fn live_codegraph_1_6_should_match_the_declared_public_contract() {
+async fn live_codegraph_1_6_7_should_match_the_declared_public_contract() {
     let project_path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .canonicalize()
@@ -299,7 +353,7 @@ async fn live_codegraph_1_6_should_match_the_declared_public_contract() {
         })
         .await
         .expect("live affected-tests query should parse")
-        .expect("CodeGraph 1.6 supports affected tests");
+        .expect("CodeGraph 1.6.7 supports affected tests");
     assert_eq!(
         affected.changed_files,
         ["crates/code-system-graph-core/src/codegraph/contract.rs"]
@@ -307,12 +361,7 @@ async fn live_codegraph_1_6_should_match_the_declared_public_contract() {
 }
 
 fn assert_live_capability(capability: &code_system_graph_core::ProviderCapability) {
-    let expected_version =
-        std::env::var("CSGRAPH_TEST_CODEGRAPH_VERSION").unwrap_or_else(|_| "1.6.7".to_owned());
-    assert_eq!(
-        capability.version.as_deref(),
-        Some(expected_version.as_str())
-    );
+    assert_eq!(capability.version.as_deref(), Some("1.6.7"));
     assert!(
         capability.degradations.is_empty(),
         "{:?}",

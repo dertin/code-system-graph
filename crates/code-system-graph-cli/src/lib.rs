@@ -27,7 +27,7 @@ pub use agent_plugin::{
 };
 use atomic_write_file::AtomicWriteFile;
 use code_system_graph_core::{
-    AffectedTestsRequest, AgentNextAction, AnalyzerVersions, AuthorityMap, BatchPlanError, BitbucketProvider, ChangeAnalysisError, ChangeAnalysisOptions, ChangeError, ChangeImpactReport, ChangeProvider, ChangeRequest, ChangeScope, ChangeSet, CodeGraphConfig, CodeGraphProvider, CommunityError, ConfigDoctorInput, ConfigError, ConfigExtractionError, ContractReport, ContractRequest, CorroborationReport, DataDocument, DataExtractionError, DeclaredImplementation, DeclaredTestCase, DoctorReport, DoctorRequest, DocumentationDocument, DocumentationExtractionError, EXTRACTION_CONTRACT_VERSION, EffectiveRepositoryConfig, EventDocument, EventExtractionError, EventGraphFacts, ExecutionPolicy, ExitCode, ExportReport, ExportRequest, ExtractionBudgets, ExtractionGraphFacts, ExtractionLimitExceeded, ExtractionTracker, ExtractorBatch, FederatedGraph, FreshnessDoctorInput, GeneratedClientError, GeneratedClientMetadata, GitCliChangeProvider, GitHubProvider, GraphqlDocument, GraphqlExtractionError, GraphqlGraphFacts, HttpBoundary, HttpExtractionError, ImpactContext, ImpactError, ImpactReport, ImpactRequest, ImpactTarget, IncrementalPlan, InfrastructureDocument, InfrastructureExtractionError, IntegrityDoctorInput, InterfaceError, LocalCodeIntelligenceProvider, LocalContextRequest, LocalEnrichmentInput, LocalEnrichmentStatus, LocalImpactItem, LocalImpactRequest, LocalNeighborDirection, LocalNeighborsRequest, ManifestEdit, ManifestEditError, ManifestError, ManualLinkConfig, ManualLinkError, PackageGraphFacts, PackageManifest, PackageManifestError, PrAuthToken, ProtobufDocument, ProtobufExtractionError, ProtobufGraphFacts, ProviderBudget, ProviderCapability, ProviderDoctorInput, ProviderDoctorStatus, ProviderRequest, ProviderStatus, PullRequestCoordinates, PullRequestError, PullRequestInspectRequest, PullRequestInspection, PullRequestListPage, PullRequestListRequest, PullRequestListState, PullRequestProvider, PullRequestProviderConfig, PullRequestProviderKind, QueryError, RecommendedCommand, RegisteredWorkspace, RegistryError, RepositorySourceFile, ReqwestPrHttpTransport, SafeConfigDocument, SchemaDoctorInput, SearchFilters, SearchReport, SearchRequest, SourceGraphFacts, SourceLanguage, SourceObservation, SourceRole, SourceSymbolIdentity, SourceSyntaxError, SourceSyntaxLanguage, SymbolAnchor, SymbolCorroboration, TraceError, TraversalReport, TraversalRequest, WorkspaceManifest, analyze_changes, analyze_communities_with_progress, analyze_impact, apply_openapi_override, classify_interface_error, commit_manifest_edit, compare_community_snapshots, compose_client_flows, compose_router_mounts, corroborate_repository, declared_implementation, declared_test_case, doctor, documents_to_graph, event_documents_to_graph, export_graph, extract_openapi_with_tracker, graphql_documents_to_graph, inspect_contracts, link_http_routes, link_registered_package_owners, load_extractor_batch_with_budgets, normalize_authority, package_manifest_to_graph, parse_manifest, parse_manifest_with_extensions, plan_incremental_scan, preview_add_manual_link, preview_add_repository, preview_remove_repository, protobuf_documents_to_graph, register_workspace, resolve_manual_links, resolve_repository_config, resolve_repository_config_with_use_gitignore, source_observations_to_graph, traverse
+    AffectedTestsRequest, AgentNextAction, AnalyzerVersions, AuthorityMap, BatchPlanError, BitbucketProvider, ChangeAnalysisError, ChangeAnalysisOptions, ChangeError, ChangeImpactReport, ChangeProvider, ChangeRequest, ChangeScope, ChangeSet, CodeGraphConfig, CodeGraphProvider, CommunityError, ConfigDoctorInput, ConfigError, ConfigExtractionError, ContractReport, ContractRequest, CorroborationReport, DataDocument, DataExtractionError, DeclaredImplementation, DeclaredTestCase, DoctorReport, DoctorRequest, DocumentationDocument, DocumentationExtractionError, EXTRACTION_CONTRACT_VERSION, EffectiveRepositoryConfig, EventDocument, EventExtractionError, EventGraphFacts, ExecutionPolicy, ExitCode, ExportReport, ExportRequest, ExtractionBudgets, ExtractionGraphFacts, ExtractionLimitExceeded, ExtractionTracker, ExtractorBatch, FederatedGraph, FreshnessDoctorInput, GeneratedClientError, GeneratedClientMetadata, GitCliChangeProvider, GitHubProvider, GraphqlDocument, GraphqlExtractionError, GraphqlGraphFacts, HttpBoundary, HttpExtractionError, ImpactContext, ImpactError, ImpactReport, ImpactRequest, ImpactTarget, IncrementalPlan, InfrastructureDocument, InfrastructureExtractionError, IntegrityDoctorInput, InterfaceError, LocalCodeIntelligenceProvider, LocalContextRequest, LocalEnrichmentInput, LocalEnrichmentStatus, LocalImpactItem, LocalImpactRequest, LocalNeighborDirection, LocalNeighborsRequest, ManifestEdit, ManifestEditError, ManifestError, ManualLinkConfig, ManualLinkError, PackageGraphFacts, PackageManifest, PackageManifestError, PrAuthToken, ProtobufDocument, ProtobufExtractionError, ProtobufGraphFacts, ProviderBudget, ProviderCapability, ProviderDoctorInput, ProviderDoctorStatus, ProviderRequest, ProviderStatus, PullRequestCoordinates, PullRequestError, PullRequestInspectRequest, PullRequestInspection, PullRequestListPage, PullRequestListRequest, PullRequestListState, PullRequestProvider, PullRequestProviderConfig, PullRequestProviderKind, QueryError, RecommendedCommand, RegisteredWorkspace, RegistryError, RepositorySourceFile, ReqwestPrHttpTransport, SafeConfigDocument, SchemaDoctorInput, SearchFilters, SearchReport, SearchRequest, SourceGraphFacts, SourceLanguage, SourceObservation, SourceRole, SourceSymbolIdentity, SourceSyntaxError, SourceSyntaxLanguage, SymbolAnchor, SymbolCorroboration, TraceError, TraversalReport, TraversalRequest, WorkspaceManifest, analyze_changes, analyze_communities_with_progress, analyze_impact, apply_openapi_override, classify_interface_error, commit_manifest_edit, compare_community_snapshots, compose_client_flows, compose_router_mounts, corroborate_repository, declared_implementation, declared_test_case, doctor, documents_to_graph, event_documents_to_graph, export_graph, extract_openapi_with_tracker, graphql_documents_to_graph, inspect_contracts, link_http_routes, link_registered_package_owners, load_extractor_batch_with_budgets, normalize_authority, package_manifest_to_graph, parse_manifest, plan_incremental_scan, preview_add_manual_link, preview_add_repository, preview_remove_repository, protobuf_documents_to_graph, register_workspace, resolve_manual_links, resolve_repository_config, source_observations_to_graph, traverse
 };
 pub use code_system_graph_core::{
     ConfigSource, DEFAULT_EXCLUDES, IgnorePolicy, PROTECTED_EXCLUDES, discover_repository_files
@@ -510,30 +510,6 @@ pub struct ConfigReport {
     pub repositories: Vec<RepositoryConfigReport>,
 }
 
-/// Effective execution-policy view emitted by configuration reporting.
-pub type ExecutionPolicyReport = ExecutionPolicy;
-
-/// Extended configuration report emitted by `csgraph config show`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ExtendedConfigReport {
-    /// Output schema version.
-    pub schema_version: u8,
-    /// Workspace name from the manifest.
-    pub workspace: String,
-    /// Effective global extraction safety limits, including applied defaults.
-    pub extraction_budgets: ExtractionBudgets,
-    /// Effective global supervised-execution policy, including additive patch settings.
-    pub execution_policy: ExecutionPolicyReport,
-    /// Canonical fingerprint of scan-affecting operational limits.
-    pub scan_fingerprint: String,
-    /// Canonical fingerprint of ephemeral agent-delivery limits.
-    pub agent_delivery_fingerprint: String,
-    /// Trusted source of the effective policy.
-    pub execution_policy_origin: String,
-    /// Effective per-repository configuration in alias order.
-    pub repositories: Vec<RepositoryConfigReport>,
-}
-
 /// Current workspace registry and snapshot health.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct WorkspaceStatus {
@@ -835,29 +811,6 @@ pub fn show_config(
     let context = load_workspace_context(config_path, &ScanOverrides::default())?;
     let repositories = config_report_repositories(&context, selected_repository)?;
     Ok(ConfigReport {
-        schema_version: 2,
-        workspace: context.manifest.name,
-        extraction_budgets: context.extraction_budgets,
-        scan_fingerprint: context.execution_policy.scan_fingerprint(),
-        agent_delivery_fingerprint: context.execution_policy.agent_delivery_fingerprint(),
-        execution_policy_origin: "global_manifest".to_owned(),
-        execution_policy: context.execution_policy,
-        repositories,
-    })
-}
-
-/// Resolves the extended configuration emitted by the CLI.
-///
-/// # Errors
-///
-/// Returns the same errors as [`show_config`].
-pub fn show_extended_config(
-    config_path: &Path,
-    selected_repository: Option<&str>,
-) -> Result<ExtendedConfigReport, ApplicationError> {
-    let context = load_workspace_context(config_path, &ScanOverrides::default())?;
-    let repositories = config_report_repositories(&context, selected_repository)?;
-    Ok(ExtendedConfigReport {
         schema_version: 2,
         workspace: context.manifest.name,
         extraction_budgets: context.extraction_budgets,
@@ -2025,7 +1978,7 @@ pub(crate) fn search_workspace_for_delivery(
             offset: input.offset,
             limit: input.limit,
         };
-        let mut report = code_system_graph_core::search_with_fts_state(
+        let mut report = code_system_graph_core::search(
             &nodes,
             &request,
             code_system_graph_core::FtsSearchState::Executed,
@@ -3963,7 +3916,7 @@ fn load_workspace_context(
     overrides: &ScanOverrides,
 ) -> Result<WorkspaceContext, ApplicationError> {
     let manifest_source = read_file(config_path)?;
-    let (manifest, manifest_extensions) = parse_manifest_with_extensions(&manifest_source)?;
+    let manifest = parse_manifest(&manifest_source)?;
     validate_global_policy_source(config_path, &manifest)?;
     let extraction_budgets = ExtractionBudgets::resolve(manifest.extraction_budgets.as_ref())
         .map_err(ManifestError::from)?;
@@ -3982,23 +3935,11 @@ fn load_workspace_context(
         .map_err(|error| ApplicationError::Initialization(error.to_string()))?;
     fingerprint_material.push_str("\nscanFingerprint:");
     fingerprint_material.push_str(&execution_policy.scan_fingerprint());
-    fingerprint_material.push('\n');
-    fingerprint_material.push_str(
-        &serde_json::to_string(&manifest_extensions)
-            .map_err(|error| ApplicationError::Initialization(error.to_string()))?,
-    );
     for (alias, repository) in &manifest.repos {
         let checkout_path = registry
             .checkout_path(alias)
             .ok_or_else(|| ApplicationError::RegistryAliasMissing(alias.clone()))?;
-        let mut effective = match manifest_extensions.repository_use_gitignore(alias) {
-            Some(use_gitignore) => resolve_repository_config_with_use_gitignore(
-                checkout_path,
-                repository,
-                Some(use_gitignore),
-            )?,
-            None => resolve_repository_config(checkout_path, repository)?,
-        };
+        let mut effective = resolve_repository_config(checkout_path, repository)?;
         if let Some(openapi) = overrides.repo_openapi.get(alias) {
             apply_openapi_override(&mut effective, openapi)?;
         }
