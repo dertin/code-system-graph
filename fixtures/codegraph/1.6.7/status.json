@@ -1,0 +1,17 @@
+{
+  "initialized": true,
+  "version": "1.6.7",
+  "pendingChanges": {
+    "added": 0,
+    "modified": 0,
+    "removed": 0
+  },
+  "worktreeMismatch": null,
+  "index": {
+    "builtWithVersion": "1.6.7",
+    "builtWithExtractionVersion": 30,
+    "currentExtractionVersion": 30,
+    "state": "complete",
+    "reindexRecommended": false
+  }
+}

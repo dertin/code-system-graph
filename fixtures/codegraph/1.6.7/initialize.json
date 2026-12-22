@@ -5,7 +5,6 @@
   },
   "serverInfo": {
     "name": "codegraph",
-    "version": "1.6.1"
-  },
-  "instructions": "# Codegraph — code intelligence over an indexed knowledge graph"
+    "version": "1.6.7"
+  }
 }

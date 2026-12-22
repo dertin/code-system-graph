@@ -597,26 +597,6 @@ impl ExecutionPolicy {
         stable_id("execution-policy", &canonical)
     }
 
-    /// Returns a fingerprint that also includes the additive `CodeGraph` corroboration bound.
-    #[must_use]
-    pub fn fingerprint_with_codegraph_limit(
-        &self,
-        limit: CodeGraphCorroborationAnchorLimit,
-    ) -> String {
-        let mut canonical = self
-            .scan_canonical_values()
-            .into_iter()
-            .map(|(name, value)| format!("{name}={value}"))
-            .collect::<Vec<_>>()
-            .join(";");
-        write!(
-            canonical,
-            ";maxCodeGraphCorroborationAnchorsPerRepo={limit}"
-        )
-        .expect("writing to a String cannot fail");
-        stable_id("execution-policy", &canonical)
-    }
-
     /// Returns the fingerprint for limits that only affect ephemeral agent delivery.
     #[must_use]
     pub fn agent_delivery_fingerprint(&self) -> String {
@@ -843,8 +823,16 @@ mod tests {
         assert_eq!(bounded.bounded().map(NonZeroUsize::get), Some(12));
         assert_eq!(unlimited.bounded(), None);
         assert_ne!(
-            ExecutionPolicy::default().fingerprint_with_codegraph_limit(bounded),
-            ExecutionPolicy::default().fingerprint_with_codegraph_limit(unlimited)
+            ExecutionPolicy {
+                max_codegraph_corroboration_anchors_per_repo: bounded,
+                ..ExecutionPolicy::default()
+            }
+            .scan_fingerprint(),
+            ExecutionPolicy {
+                max_codegraph_corroboration_anchors_per_repo: unlimited,
+                ..ExecutionPolicy::default()
+            }
+            .scan_fingerprint()
         );
         assert_eq!(
             serde_json::to_value(bounded).expect("bounded limit serializes"),

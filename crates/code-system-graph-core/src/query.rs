@@ -403,21 +403,7 @@ pub enum QueryError {
     InconsistentPath(String),
 }
 
-/// Performs deterministic ranked search over graph nodes.
-///
-/// Duplicate node identifiers and invalid numeric signals are rejected. Returned hits include
-/// node metadata and score explanations only; evidence and source bodies are never returned.
-///
-/// # Errors
-///
-/// Returns [`QueryError`] when the query, pagination, node identities, or numeric signals are
-/// invalid.
-#[must_use = "search results and validation errors must be handled"]
-pub fn search(nodes: &[Node], request: &SearchRequest) -> Result<SearchReport, QueryError> {
-    search_with_fts_state(nodes, request, FtsSearchState::Unavailable)
-}
-
-/// Execution state supplied independently of the legacy search request.
+/// Full-text execution state for ranked search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FtsSearchState {
     /// No full-text operation ran; supplied scores can still be used.
@@ -428,17 +414,23 @@ pub enum FtsSearchState {
     Failed,
 }
 
-/// Searches with explicit full-text execution coverage, preserving the legacy request shape.
+/// Performs deterministic ranked search over graph nodes.
+///
+/// Duplicate node identifiers and invalid numeric signals are rejected. Returned hits include
+/// node metadata and score explanations only; evidence and source bodies are never returned.
 ///
 /// # Errors
-/// Returns the same validation errors as [`search`].
-pub fn search_with_fts_state(
+///
+/// Returns [`QueryError`] when the query, pagination, node identities, or numeric signals are
+/// invalid.
+#[must_use = "search results and validation errors must be handled"]
+pub fn search(
     nodes: &[Node],
     request: &SearchRequest,
     fts_state: FtsSearchState,
 ) -> Result<SearchReport, QueryError> {
     let normalized_query = normalize(&request.query);
-    validate_search(nodes, request, &normalized_query)?;
+    validate_search(request, &normalized_query)?;
     let distinct = distinct_nodes(nodes)?;
     let mut unknown_freshness = BTreeSet::new();
     let mut hits = Vec::new();
@@ -484,11 +476,7 @@ pub fn search_with_fts_state(
     })
 }
 
-fn validate_search(
-    nodes: &[Node],
-    request: &SearchRequest,
-    normalized_query: &str,
-) -> Result<(), QueryError> {
+fn validate_search(request: &SearchRequest, normalized_query: &str) -> Result<(), QueryError> {
     if normalized_query.is_empty() {
         return Err(QueryError::EmptyQuery);
     }
@@ -498,7 +486,6 @@ fn validate_search(
     {
         return Err(QueryError::InvalidPagination);
     }
-    let _ = distinct_nodes(nodes)?;
     validate_score_map(&request.fts_scores, "full-text")?;
     validate_score_map(&request.centrality_scores, "centrality")?;
     for (node_id, evidence) in &request.evidence {
@@ -1610,7 +1597,8 @@ mod tests {
     #[test]
     fn successful_empty_fts_is_distinct_from_unavailable_search() {
         let request = search_request("missing", 0, 5);
-        let unavailable = search(&[], &request).expect("search");
+        let unavailable =
+            search(&[], &request, super::FtsSearchState::Unavailable).expect("search");
         assert!(
             unavailable
                 .coverage
@@ -1618,8 +1606,7 @@ mod tests {
                 .iter()
                 .any(|gap| gap.contains("Full-text"))
         );
-        let empty = super::search_with_fts_state(&[], &request, super::FtsSearchState::Executed)
-            .expect("search");
+        let empty = search(&[], &request, super::FtsSearchState::Executed).expect("search");
         assert_eq!(empty.hits, []);
         assert!(
             !empty
@@ -1674,8 +1661,16 @@ mod tests {
             node("node:alpha-a", NodeKind::Service, Some("repo:a")),
             node("node:alpha-c", NodeKind::Service, Some("repo:a")),
         ];
-        let first = search_or_panic(search(&nodes, &search_request("alpha", 0, 2)));
-        let second = search_or_panic(search(&nodes, &search_request("alpha", 2, 2)));
+        let first = search_or_panic(search(
+            &nodes,
+            &search_request("alpha", 0, 2),
+            super::FtsSearchState::Unavailable,
+        ));
+        let second = search_or_panic(search(
+            &nodes,
+            &search_request("alpha", 2, 2),
+            super::FtsSearchState::Unavailable,
+        ));
         let ids = first
             .hits
             .iter()
@@ -1706,7 +1701,7 @@ mod tests {
         request
             .freshness
             .insert(RepoId::new("repo:b"), RepoFreshnessState::Unavailable);
-        let report = search_or_panic(search(&nodes, &request));
+        let report = search_or_panic(search(&nodes, &request, super::FtsSearchState::Unavailable));
 
         assert!(
             report.hits[0].explanation.fts_score > 0.0

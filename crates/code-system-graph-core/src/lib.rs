@@ -77,7 +77,7 @@ pub use communities::{
     CommunityError, analyze_communities, analyze_communities_with_progress, compare_community_snapshots
 };
 pub use config::{
-    ConfigError, ConfigSource, EffectiveRepositoryConfig, apply_openapi_override, resolve_repository_config, resolve_repository_config_with_use_gitignore
+    ConfigError, ConfigSource, EffectiveRepositoryConfig, apply_openapi_override, resolve_repository_config
 };
 pub use contract_compat::{
     CompatibilityFinding, CompatibilityReport, CompatibilityStatus, compare_database_contracts, compare_event_contracts, compare_graphql_contracts, compare_http_contracts, compare_package_contracts, compare_protobuf_contracts
@@ -134,7 +134,7 @@ pub use linker::{
     HttpLinkAmbiguity, HttpLinkResolution, ManualLinkEndpoint, ManualLinkError, ManualLinkResolution, resolve_manual_links
 };
 pub use manifest::{
-    ContractImplementationConfig, HttpConsumerConfig, HttpContractConfig, IntegrationTestConfig, ManifestError, ManifestExtensions, ManualLinkConfig, RepositoryConfig, WorkspaceManifest, parse_manifest, parse_manifest_with_extensions, validate_manual_links
+    ContractImplementationConfig, HttpConsumerConfig, HttpContractConfig, IntegrationTestConfig, ManifestError, ManualLinkConfig, RepositoryConfig, WorkspaceManifest, parse_manifest, validate_manual_links
 };
 pub use manifest_edit::{
     ManifestEdit, ManifestEditError, ManifestWriteReport, commit_manifest_edit, preview_add_manual_link, preview_add_repository, preview_remove_repository
@@ -156,7 +156,7 @@ pub use pull_requests::{
     BitbucketProvider, ChangedFileStatus as PullRequestChangedFileStatus, CheckState, ContractRole, GitHubProvider, PrAuthToken, PrHttpAuthentication, PrHttpMethod, PrHttpRequest, PrHttpResponse, PrHttpTransport, PrHttpTransportError, PullRequestChangedFile, PullRequestCheck, PullRequestCi, PullRequestContractChange, PullRequestCoordinates, PullRequestError, PullRequestInspectRequest, PullRequestInspection, PullRequestListPage, PullRequestListRequest, PullRequestListState, PullRequestMetadata, PullRequestOrder, PullRequestOrderSuggestion, PullRequestOverlap, PullRequestOverlapKind, PullRequestProvider, PullRequestProviderConfig, PullRequestProviderKind, PullRequestRateLimit, PullRequestReadiness, PullRequestRef, PullRequestRepository, PullRequestReview, PullRequestReviewSummary, PullRequestSemanticInput, PullRequestState, PullRequestSummary, PullRequestWarning, ReqwestPrHttpTransport, ReviewState, semantic_pull_request_overlap, suggest_pull_request_order
 };
 pub use query::{
-    AgentNextAction, EdgeKindCost, FtsSearchState, PathSegment, PathSegmentScope, QueryError, SearchCoverage, SearchExplanation, SearchFilters, SearchHit, SearchReport, SearchRequest, TraversalAlgorithm, TraversalDirection, TraversalFilters, TraversalLimits, TraversalOptions, TraversalPath, TraversalReport, TraversalRequest, search, search_with_fts_state, traverse
+    AgentNextAction, EdgeKindCost, FtsSearchState, PathSegment, PathSegmentScope, QueryError, SearchCoverage, SearchExplanation, SearchFilters, SearchHit, SearchReport, SearchRequest, TraversalAlgorithm, TraversalDirection, TraversalFilters, TraversalLimits, TraversalOptions, TraversalPath, TraversalReport, TraversalRequest, search, traverse
 };
 pub use registry::{RegisteredWorkspace, RegistryError, encode_native_path, register_workspace};
 pub use repository_symbols::RepositorySourceFile;

@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use tokio::io::{AsyncRead, ReadBuf};
 
 use super::cli::{capture_bounded, command_for, join_capture, spawn_child, terminate};
-use super::contract::{DiscoveredTool, map_mcp_tools};
+use super::contract::{CODEGRAPH_VERSION, DiscoveredTool, explore_tool};
 use super::{invalid_response, output_limit, transport_error};
 use crate::{
     LocalContextRequest, LocalContextResult, ProviderError, ProviderExecution, ProviderRequest, ProviderTransport
@@ -28,7 +28,6 @@ const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug)]
 pub(crate) struct McpProbe {
-    pub(crate) version: Option<String>,
     pub(crate) protocol_version: String,
     pub(crate) tools: Vec<DiscoveredTool>,
 }
@@ -55,33 +54,9 @@ impl CodeGraphMcp {
     pub(crate) async fn probe(&self, request: &ProviderRequest) -> Result<McpProbe, ProviderError> {
         let deadline = tokio::time::Instant::now() + request.budget.timeout;
         let mut connection = self.connect(request, deadline).await?;
-        let tools = tokio::select! {
-            biased;
-            () = request.cancellation.cancelled() => {
-                connection.shutdown().await;
-                return Err(ProviderError::Cancelled);
-            }
-            () = tokio::time::sleep_until(deadline) => {
-                connection.shutdown().await;
-                return Err(super::timeout_error());
-            }
-            result = connection.service.list_all_tools() => {
-                result.map_err(|error| {
-                    invalid_response(format!("CodeGraph tools/list failed: {error}"))
-                })?
-            }
-        };
-        if connection.protocol_exceeded.load(Ordering::Relaxed) {
-            connection.shutdown().await;
-            return Err(output_limit(request.budget.max_output_bytes));
-        }
+        let tools = connection.list_tools(request, deadline).await?;
         let peer_info = connection.service.peer_info();
-        let tools = discovered_tools(tools);
         let probe = McpProbe {
-            version: peer_info
-                .as_ref()
-                .and_then(|info| info.server_info.as_ref())
-                .map(|info| info.version.clone()),
             protocol_version: peer_info.map_or_else(String::new, |info| {
                 info.protocol_version.as_str().to_owned()
             }),
@@ -98,43 +73,15 @@ impl CodeGraphMcp {
         let request = &input.request;
         let deadline = tokio::time::Instant::now() + request.budget.timeout;
         let mut connection = self.connect(request, deadline).await?;
-        let tools = tokio::select! {
-            biased;
-            () = request.cancellation.cancelled() => {
-                connection.shutdown().await;
-                return Err(ProviderError::Cancelled);
-            }
-            () = tokio::time::sleep_until(deadline) => {
-                connection.shutdown().await;
-                return Err(super::timeout_error());
-            }
-            result = connection.service.list_all_tools() => {
-                result.map_err(|error| {
-                    invalid_response(format!("CodeGraph tools/list failed: {error}"))
-                })?
-            }
-        };
-        let discovered = discovered_tools(tools);
-        let context_capability = map_mcp_tools(&discovered)
-            .into_iter()
-            .find(|capability| capability.operation == crate::ProviderOperation::LocalContext);
-        let Some(context_capability) = context_capability else {
+        let discovered = connection.list_tools(request, deadline).await?;
+        let Some(tool) = explore_tool(&discovered) else {
             connection.shutdown().await;
             return Err(invalid_response(
-                "CodeGraph MCP exposes no compatible local-context tool",
+                "CodeGraph MCP lacks the required codegraph_explore schema",
             ));
         };
-        let Some(tool) = discovered
-            .iter()
-            .find(|tool| tool.name == context_capability.public_name)
-        else {
-            connection.shutdown().await;
-            return Err(invalid_response(
-                "CodeGraph MCP context capability disappeared during discovery",
-            ));
-        };
-        let arguments = context_arguments(input, tool);
-        let params = CallToolRequestParams::new(tool.name.clone()).with_arguments(arguments);
+        let params =
+            CallToolRequestParams::new(tool.name.clone()).with_arguments(context_arguments(input));
         let result = tokio::select! {
             biased;
             () = request.cancellation.cancelled() => {
@@ -253,16 +200,53 @@ impl CodeGraphMcp {
                 })?
             }
         };
-        Ok(McpConnection {
+        let mut connection = McpConnection {
             service,
             child,
             stderr_task: Some(stderr_task),
             protocol_exceeded,
-        })
+        };
+        let peer = connection.service.peer_info();
+        let version = peer
+            .as_ref()
+            .and_then(|info| info.server_info.as_ref())
+            .map(|info| info.version.as_str());
+        if version != Some(CODEGRAPH_VERSION) {
+            connection.shutdown().await;
+            return Err(invalid_response(format!(
+                "CodeGraph MCP must report version {CODEGRAPH_VERSION}"
+            )));
+        }
+        Ok(connection)
     }
 }
 
 impl McpConnection {
+    async fn list_tools(
+        &mut self,
+        request: &ProviderRequest,
+        deadline: tokio::time::Instant,
+    ) -> Result<Vec<DiscoveredTool>, ProviderError> {
+        let result = tokio::select! {
+            biased;
+            () = request.cancellation.cancelled() => Err(ProviderError::Cancelled),
+            () = tokio::time::sleep_until(deadline) => Err(super::timeout_error()),
+            result = self.service.list_all_tools() => {
+                if self.protocol_exceeded.load(Ordering::Relaxed) {
+                    Err(output_limit(request.budget.max_output_bytes))
+                } else {
+                    result.map(discovered_tools).map_err(|error| {
+                        invalid_response(format!("CodeGraph tools/list failed: {error}"))
+                    })
+                }
+            }
+        };
+        if result.is_err() {
+            self.shutdown().await;
+        }
+        result
+    }
+
     async fn shutdown(&mut self) {
         let _ = self.service.close_with_timeout(SHUTDOWN_TIMEOUT).await;
         match tokio::time::timeout(SHUTDOWN_TIMEOUT, self.child.wait()).await {
@@ -275,26 +259,15 @@ impl McpConnection {
     }
 }
 
-fn context_arguments(input: &LocalContextRequest, tool: &DiscoveredTool) -> JsonObject {
-    let properties = tool
-        .input_schema
-        .get("properties")
-        .and_then(Value::as_object);
-    let mut arguments = Map::new();
-    arguments.insert("query".to_owned(), Value::String(input.query.clone()));
-    if properties.is_some_and(|properties| properties.contains_key("maxFiles")) {
-        arguments.insert(
-            "maxFiles".to_owned(),
-            Value::from(u64::try_from(input.max_files).unwrap_or(u64::MAX)),
-        );
-    }
-    if properties.is_some_and(|properties| properties.contains_key("projectPath")) {
-        arguments.insert(
+fn context_arguments(input: &LocalContextRequest) -> JsonObject {
+    Map::from_iter([
+        ("query".to_owned(), Value::String(input.query.clone())),
+        ("maxFiles".to_owned(), Value::from(input.max_files)),
+        (
             "projectPath".to_owned(),
             Value::String(input.request.project_path.to_string_lossy().into_owned()),
-        );
-    }
-    arguments
+        ),
+    ])
 }
 
 fn discovered_tools(tools: Vec<rmcp::model::Tool>) -> Vec<DiscoveredTool> {
@@ -302,9 +275,6 @@ fn discovered_tools(tools: Vec<rmcp::model::Tool>) -> Vec<DiscoveredTool> {
         .into_iter()
         .map(|tool| DiscoveredTool {
             name: tool.name.into_owned(),
-            description: tool
-                .description
-                .map_or_else(String::new, std::borrow::Cow::into_owned),
             input_schema: Value::Object((*tool.input_schema).clone()),
         })
         .collect()

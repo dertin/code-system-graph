@@ -36,6 +36,7 @@ fn scale_workload_should_meet_release_candidate_latency_targets() {
                     offset: 0,
                     limit: 20,
                 },
+                code_system_graph_core::FtsSearchState::Unavailable,
             );
             assert!(report.is_ok(), "scale search failed: {report:?}");
         })

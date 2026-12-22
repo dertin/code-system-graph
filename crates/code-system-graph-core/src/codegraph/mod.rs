@@ -4,7 +4,7 @@ mod mcp;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -14,7 +14,7 @@ use code_system_graph_model::RepoId;
 use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 
 use self::cli::CodeGraphCli;
-use self::contract::{cli_operations, map_mcp_tools, supports_cli_contract};
+use self::contract::{CODEGRAPH_VERSION, operations, supports_cli_contract};
 use self::mcp::{CodeGraphMcp, McpProbe};
 use crate::{
     AffectedTestsRequest, AffectedTestsResult, LocalCodeIntelligenceProvider, LocalContextRequest, LocalContextResult, LocalImpactRequest, LocalImpactResult, LocalNeighborResult, LocalNeighborsRequest, ProviderCapability, ProviderDegradation, ProviderError, ProviderRequest, ProviderStatus, ResolveSymbolsRequest, ResolveSymbolsResult
@@ -53,7 +53,7 @@ pub struct CodeGraphProvider {
     permits: Arc<Semaphore>,
     circuit_breaker_cooldown: Duration,
     mcp_circuits: Mutex<BTreeMap<RepoId, tokio::time::Instant>>,
-    cli_version: Mutex<Option<String>>,
+    validated_project: Mutex<Option<PathBuf>>,
     closed: AtomicBool,
     active_processes: Arc<AtomicUsize>,
     maximum_concurrency_observed: Arc<AtomicUsize>,
@@ -68,17 +68,6 @@ impl Drop for ProviderPermit {
     fn drop(&mut self) {
         self.active_processes.fetch_sub(1, Ordering::AcqRel);
     }
-}
-
-struct CliProbe {
-    version: String,
-    status: ProviderStatus,
-    degradations: Vec<ProviderDegradation>,
-}
-
-enum CliProbeOutcome {
-    Ready(CliProbe),
-    Degraded(ProviderCapability),
 }
 
 impl CodeGraphProvider {
@@ -99,7 +88,7 @@ impl CodeGraphProvider {
             permits: Arc::new(Semaphore::new(config.max_concurrent_processes)),
             circuit_breaker_cooldown: config.circuit_breaker_cooldown,
             mcp_circuits: Mutex::new(BTreeMap::new()),
-            cli_version: Mutex::new(None),
+            validated_project: Mutex::new(None),
             closed: AtomicBool::new(false),
             active_processes: Arc::new(AtomicUsize::new(0)),
             maximum_concurrency_observed: Arc::new(AtomicUsize::new(0)),
@@ -137,10 +126,7 @@ impl CodeGraphProvider {
             ));
         }
         let deadline = tokio::time::Instant::now() + input.request.budget.timeout;
-        let _permit = self.enter(&input.request, deadline).await?;
-        self.compatible_cli_version(&mut input.request, deadline)
-            .await?;
-        update_remaining_timeout(&mut input.request, deadline)?;
+        let _permit = self.enter_operation(&mut input.request, deadline).await?;
         self.cli.local_file_context(&input, file_path).await
     }
 
@@ -156,12 +142,9 @@ impl CodeGraphProvider {
     ) -> Result<ProviderStatus, ProviderError> {
         let deadline = tokio::time::Instant::now() + request.budget.timeout;
         let _permit = self.enter(&request, deadline).await?;
-        self.compatible_cli_version(&mut request, deadline).await?;
-        update_remaining_timeout(&mut request, deadline)?;
-        self.cli
-            .status(&request)
+        self.inspect_cli(&mut request, deadline)
             .await
-            .map(|status| status.status())
+            .map(|(_, status)| status)
     }
 
     async fn enter(
@@ -193,28 +176,43 @@ impl CodeGraphProvider {
         }
     }
 
-    async fn compatible_cli_version(
+    async fn inspect_cli(
         &self,
         request: &mut ProviderRequest,
         deadline: tokio::time::Instant,
-    ) -> Result<String, ProviderError> {
-        if let Some(version) = self.cli_version.lock().await.clone() {
-            if supports_cli_contract(&version) {
-                return Ok(version);
-            }
-            return Err(invalid_response(format!(
-                "CodeGraph CLI {version} has no validated structured-output adapter"
-            )));
-        }
+    ) -> Result<(String, ProviderStatus), ProviderError> {
+        *self.validated_project.lock().await = None;
         update_remaining_timeout(request, deadline)?;
         let version = self.cli.version(request).await?;
-        *self.cli_version.lock().await = Some(version.clone());
         if !supports_cli_contract(&version) {
-            return Err(invalid_response(format!(
-                "CodeGraph CLI {version} has no validated structured-output adapter"
-            )));
+            return Ok((version, ProviderStatus::Incompatible));
         }
-        Ok(version)
+        update_remaining_timeout(request, deadline)?;
+        let status = self.cli.status(request).await?.status();
+        if matches!(status, ProviderStatus::Available | ProviderStatus::Stale) {
+            *self.validated_project.lock().await = Some(request.project_path.clone());
+        }
+        Ok((version, status))
+    }
+
+    // Reuse a successful check across symbol lookups for one checkout. An explicit
+    // probe or status request always refreshes both the binary and index versions.
+    async fn enter_operation(
+        &self,
+        request: &mut ProviderRequest,
+        deadline: tokio::time::Instant,
+    ) -> Result<ProviderPermit, ProviderError> {
+        let permit = self.enter(request, deadline).await?;
+        if self.validated_project.lock().await.as_ref() != Some(&request.project_path) {
+            let (_, status) = self.inspect_cli(request, deadline).await?;
+            if !matches!(status, ProviderStatus::Available | ProviderStatus::Stale) {
+                return Err(invalid_response(format!(
+                    "CodeGraph {CODEGRAPH_VERSION} and a matching index are required ({status:?})"
+                )));
+            }
+        }
+        update_remaining_timeout(request, deadline)?;
+        Ok(permit)
     }
 
     async fn mcp_is_available(&self, repo_id: &RepoId) -> bool {
@@ -229,67 +227,6 @@ impl CodeGraphProvider {
             repo_id,
             tokio::time::Instant::now() + self.circuit_breaker_cooldown,
         );
-    }
-
-    async fn probe_cli(
-        &self,
-        request: &mut ProviderRequest,
-        deadline: tokio::time::Instant,
-    ) -> Result<CliProbeOutcome, ProviderError> {
-        update_remaining_timeout(request, deadline)?;
-        let version = match self.cli.version(request).await {
-            Ok(version) => version,
-            Err(ProviderError::Cancelled) => return Err(ProviderError::Cancelled),
-            Err(error) => return Ok(CliProbeOutcome::Degraded(unavailable_capability(&error))),
-        };
-        *self.cli_version.lock().await = Some(version.clone());
-        if !supports_cli_contract(&version) {
-            return Ok(CliProbeOutcome::Ready(CliProbe {
-                status: ProviderStatus::Incompatible,
-                degradations: vec![ProviderDegradation {
-                    kind: "unsupported_cli_version".to_owned(),
-                    message: format!(
-                        "CodeGraph CLI {version} is outside the validated structured-output matrix."
-                    ),
-                    diagnostics_id: None,
-                }],
-                version,
-            }));
-        }
-        update_remaining_timeout(request, deadline)?;
-        let mut degradations = Vec::new();
-        let status = match self.cli.status(request).await {
-            Ok(status) => {
-                if status
-                    .version
-                    .as_deref()
-                    .is_some_and(|value| value != version)
-                {
-                    degradations.push(ProviderDegradation {
-                        kind: "version_mismatch".to_owned(),
-                        message:
-                            "CodeGraph version and status contracts reported different versions."
-                                .to_owned(),
-                        diagnostics_id: None,
-                    });
-                }
-                status.status()
-            }
-            Err(error) => {
-                let status = if matches!(error, ProviderError::Timeout { .. }) {
-                    ProviderStatus::TimedOut
-                } else {
-                    ProviderStatus::InvalidResponse
-                };
-                degradations.push(degradation_from_error(&error));
-                status
-            }
-        };
-        Ok(CliProbeOutcome::Ready(CliProbe {
-            version,
-            status,
-            degradations,
-        }))
     }
 
     async fn probe_mcp(
@@ -319,49 +256,6 @@ impl CodeGraphProvider {
             }
         }
     }
-
-    fn assemble_capability(
-        request: &ProviderRequest,
-        mut cli_probe: CliProbe,
-        mcp_probe: Option<McpProbe>,
-    ) -> ProviderCapability {
-        if mcp_probe
-            .as_ref()
-            .and_then(|probe| probe.version.as_deref())
-            .is_some_and(|version| version != cli_probe.version)
-        {
-            cli_probe.degradations.push(ProviderDegradation {
-                kind: "mcp_cli_version_mismatch".to_owned(),
-                message: "CodeGraph MCP and CLI reported different public implementation versions."
-                    .to_owned(),
-                diagnostics_id: None,
-            });
-        }
-        let mut operations = BTreeMap::new();
-        if let Some(probe) = &mcp_probe {
-            for operation in map_mcp_tools(&probe.tools) {
-                operations.insert(operation.operation, operation);
-            }
-        }
-        for operation in cli_operations(&cli_probe.version) {
-            operations.entry(operation.operation).or_insert(operation);
-        }
-        let status = if operations.is_empty() && cli_probe.status == ProviderStatus::Available {
-            ProviderStatus::Incompatible
-        } else {
-            cli_probe.status
-        };
-        ProviderCapability {
-            provider: "codegraph".to_owned(),
-            version: Some(cli_probe.version),
-            status,
-            tools: mcp_tool_names(mcp_probe.as_ref()),
-            protocol_version: mcp_probe.map(|probe| probe.protocol_version),
-            operations: operations.into_values().collect(),
-            degradations: cli_probe.degradations,
-            remediation: remediation(status, &request.project_path),
-        }
-    }
 }
 
 #[async_trait]
@@ -376,14 +270,43 @@ impl LocalCodeIntelligenceProvider for CodeGraphProvider {
     ) -> Result<ProviderCapability, ProviderError> {
         let deadline = tokio::time::Instant::now() + request.budget.timeout;
         let _permit = self.enter(&request, deadline).await?;
-        let mut cli_probe = match self.probe_cli(&mut request, deadline).await? {
-            CliProbeOutcome::Ready(probe) => probe,
-            CliProbeOutcome::Degraded(capability) => return Ok(capability),
+        let (version, status) = match self.inspect_cli(&mut request, deadline).await {
+            Ok(result) => result,
+            Err(ProviderError::Cancelled) => return Err(ProviderError::Cancelled),
+            Err(error) => return Ok(unavailable_capability(&error)),
         };
-        let mcp_probe = self
-            .probe_mcp(&mut request, deadline, &mut cli_probe.degradations)
+        let mut capability = ProviderCapability {
+            provider: "codegraph".to_owned(),
+            version: Some(version),
+            status,
+            tools: Vec::new(),
+            protocol_version: None,
+            operations: Vec::new(),
+            degradations: Vec::new(),
+            remediation: remediation(status, &request.project_path),
+        };
+        if status == ProviderStatus::Incompatible {
+            capability.degradations.push(ProviderDegradation {
+                kind: "unsupported_version".to_owned(),
+                message: format!("CodeGraph CLI, status and index must match {CODEGRAPH_VERSION}."),
+                diagnostics_id: None,
+            });
+            return Ok(capability);
+        }
+        if status == ProviderStatus::IndexMissing {
+            return Ok(capability);
+        }
+        let mcp = self
+            .probe_mcp(&mut request, deadline, &mut capability.degradations)
             .await?;
-        Ok(Self::assemble_capability(&request, cli_probe, mcp_probe))
+        capability.operations =
+            operations(mcp.as_ref().map_or(&[], |probe| probe.tools.as_slice()));
+        if let Some(probe) = mcp {
+            capability.protocol_version = Some(probe.protocol_version);
+            capability.tools = probe.tools.into_iter().map(|tool| tool.name).collect();
+            capability.tools.sort();
+        }
+        Ok(capability)
     }
 
     async fn resolve_symbols(
@@ -392,10 +315,7 @@ impl LocalCodeIntelligenceProvider for CodeGraphProvider {
     ) -> Result<ResolveSymbolsResult, ProviderError> {
         validate_query(&input.query)?;
         let deadline = tokio::time::Instant::now() + input.request.budget.timeout;
-        let _permit = self.enter(&input.request, deadline).await?;
-        self.compatible_cli_version(&mut input.request, deadline)
-            .await?;
-        update_remaining_timeout(&mut input.request, deadline)?;
+        let _permit = self.enter_operation(&mut input.request, deadline).await?;
         self.cli.resolve_symbols(&input).await
     }
 
@@ -405,10 +325,7 @@ impl LocalCodeIntelligenceProvider for CodeGraphProvider {
     ) -> Result<LocalNeighborResult, ProviderError> {
         validate_query(&input.symbol)?;
         let deadline = tokio::time::Instant::now() + input.request.budget.timeout;
-        let _permit = self.enter(&input.request, deadline).await?;
-        self.compatible_cli_version(&mut input.request, deadline)
-            .await?;
-        update_remaining_timeout(&mut input.request, deadline)?;
+        let _permit = self.enter_operation(&mut input.request, deadline).await?;
         self.cli.local_neighbors(&input).await
     }
 
@@ -419,10 +336,7 @@ impl LocalCodeIntelligenceProvider for CodeGraphProvider {
         validate_query(&input.symbol)?;
         validate_depth(input.max_depth)?;
         let deadline = tokio::time::Instant::now() + input.request.budget.timeout;
-        let _permit = self.enter(&input.request, deadline).await?;
-        self.compatible_cli_version(&mut input.request, deadline)
-            .await?;
-        update_remaining_timeout(&mut input.request, deadline)?;
+        let _permit = self.enter_operation(&mut input.request, deadline).await?;
         self.cli.local_impact(&input).await
     }
 
@@ -438,7 +352,7 @@ impl LocalCodeIntelligenceProvider for CodeGraphProvider {
             )));
         }
         let deadline = tokio::time::Instant::now() + input.request.budget.timeout;
-        let _permit = self.enter(&input.request, deadline).await?;
+        let _permit = self.enter_operation(&mut input.request, deadline).await?;
         let mut degradations = Vec::new();
         if self.mcp_is_available(&input.request.repo_id).await {
             update_remaining_timeout(&mut input.request, deadline)?;
@@ -459,8 +373,6 @@ impl LocalCodeIntelligenceProvider for CodeGraphProvider {
                 diagnostics_id: None,
             });
         }
-        self.compatible_cli_version(&mut input.request, deadline)
-            .await?;
         update_remaining_timeout(&mut input.request, deadline)?;
         let mut result = self.cli.local_context(&input).await?;
         result.execution.degradations = degradations;
@@ -474,16 +386,7 @@ impl LocalCodeIntelligenceProvider for CodeGraphProvider {
         validate_depth(input.max_depth)?;
         validate_changed_files(&input.changed_files)?;
         let deadline = tokio::time::Instant::now() + input.request.budget.timeout;
-        let _permit = self.enter(&input.request, deadline).await?;
-        match self
-            .compatible_cli_version(&mut input.request, deadline)
-            .await
-        {
-            Ok(_) => {}
-            Err(ProviderError::InvalidResponse { .. }) => return Ok(None),
-            Err(error) => return Err(error),
-        }
-        update_remaining_timeout(&mut input.request, deadline)?;
+        let _permit = self.enter_operation(&mut input.request, deadline).await?;
         self.cli.affected_tests(&input).await.map(Some)
     }
 
@@ -508,29 +411,26 @@ fn unavailable_capability(error: &ProviderError) -> ProviderCapability {
         protocol_version: None,
         operations: Vec::new(),
         degradations: vec![degradation_from_error(error)],
-        remediation: Some("Install CodeGraph or configure its public executable path.".to_owned()),
+        remediation: Some(format!(
+            "Install CodeGraph {CODEGRAPH_VERSION} or configure its public executable path."
+        )),
     }
-}
-
-fn mcp_tool_names(probe: Option<&McpProbe>) -> Vec<String> {
-    let mut names = probe
-        .map(|probe| {
-            probe
-                .tools
-                .iter()
-                .map(|tool| tool.name.clone())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    names.sort();
-    names
 }
 
 fn remediation(status: ProviderStatus, project_path: &Path) -> Option<String> {
     match status {
-        ProviderStatus::IndexMissing => Some(format!("Create the index explicitly with `codegraph init {}`.", project_path.display())),
-        ProviderStatus::Stale => Some(format!("Refresh the index explicitly with `codegraph sync {}`.", project_path.display())),
-        ProviderStatus::Incompatible => Some("Use a CodeGraph version listed in the compatibility matrix or rely on federated boundaries without local enrichment.".to_owned()),
+        ProviderStatus::IndexMissing => Some(format!(
+            "Create the index explicitly with `codegraph init {}`.",
+            project_path.display()
+        )),
+        ProviderStatus::Stale => Some(format!(
+            "Refresh the index explicitly with `codegraph sync {}`.",
+            project_path.display()
+        )),
+        ProviderStatus::Incompatible => Some(format!(
+            "Install CodeGraph {CODEGRAPH_VERSION} and rebuild the index with `codegraph index {}`.",
+            project_path.display()
+        )),
         _ => None,
     }
 }

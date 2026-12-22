@@ -69,38 +69,36 @@ impl SourceSymbolIdentity {
             return None;
         }
         let repository = node.repo_id.clone()?;
-        let scoped_prefix = format!("scoped-symbol:{}:", repository.as_str());
-        if let Some(remainder) = node.stable_key.strip_prefix(&scoped_prefix) {
-            let (line, rest) = remainder.split_once(':')?;
-            let mut legacy = node.clone();
-            legacy.stable_key = format!("symbol:{}:{rest}", repository.as_str());
-            return Some(Self::from_node(&legacy)?.at_declaration(line.parse().ok()?));
-        }
-        let source_prefix = format!("symbol:{}:", repository.as_str());
-        if let Some(remainder) = node.stable_key.strip_prefix(&source_prefix) {
-            let (language, source_identity) = remainder.split_once(':')?;
-            let (source_path, symbol) = source_identity.rsplit_once(':')?;
-            if language.is_empty() || source_path.is_empty() || symbol.is_empty() {
+        let (kind, key) = node.stable_key.split_once(':')?;
+        let key = key.strip_prefix(repository.as_str())?.strip_prefix(':')?;
+        let (line, source_identity) = match kind {
+            "scoped-symbol" => {
+                let (line, rest) = key.split_once(':')?;
+                (Some(line.parse().ok()?), rest)
+            }
+            "symbol" | "data-symbol" => (None, key),
+            _ => return None,
+        };
+        let (language, source_identity) = if kind == "data-symbol" {
+            (None, source_identity)
+        } else {
+            let (language, rest) = source_identity.split_once(':')?;
+            if language.is_empty() {
                 return None;
             }
-            return Some(Self::new(
-                repository,
-                decode_component(language)?,
-                decode_component(source_path)?,
-                decode_component(symbol)?,
-            ));
-        }
-        let data_prefix = format!("data-symbol:{}:", repository.as_str());
-        let source_identity = node.stable_key.strip_prefix(&data_prefix)?;
+            (Some(decode_component(language)?), rest)
+        };
         let (source_path, symbol) = source_identity.rsplit_once(':')?;
         if source_path.is_empty() || symbol.is_empty() {
             return None;
         }
-        Some(Self::data(
+        Some(Self {
             repository,
-            decode_component(source_path)?,
-            decode_component(symbol)?,
-        ))
+            language: language.map(|value| value.trim().to_ascii_lowercase()),
+            source_path: decode_component(source_path)?,
+            symbol: decode_component(symbol)?,
+            declaration_line: line,
+        })
     }
 
     /// Repository owning the source artifact.

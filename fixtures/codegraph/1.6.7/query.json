@@ -1,0 +1,13 @@
+[
+  {
+    "node": {
+      "id": "struct:c14f8c3c3b31a04320200e14f2f6a0c6",
+      "name": "CodeGraphProvider",
+      "qualifiedName": "CodeGraphProvider",
+      "kind": "struct",
+      "filePath": "crates/code-system-graph-core/src/codegraph/mod.rs",
+      "startLine": 50
+    },
+    "score": 102.94449829895518
+  }
+]

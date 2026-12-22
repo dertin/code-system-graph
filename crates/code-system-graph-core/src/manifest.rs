@@ -58,54 +58,11 @@ pub struct RepositoryConfig {
     pub excludes: Option<Vec<String>>,
     /// Repository-relative exceptions to reactivable built-in exclusions.
     pub include_defaults: Option<Vec<String>>,
+    /// Optional workspace override for respecting repository `.gitignore` files.
+    pub use_gitignore: Option<bool>,
     /// `host` or `host:port` authorities served by this repository. An entry without a port
     /// matches every port of that host.
     pub authorities: Option<Vec<String>>,
-}
-
-/// Additive manifest settings introduced without changing exhaustively constructible public
-/// configuration structs.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-pub struct ManifestExtensions {
-    repository_use_gitignore: BTreeMap<String, bool>,
-}
-
-impl ManifestExtensions {
-    /// Returns the workspace-level `.gitignore` choice for one repository alias.
-    #[must_use]
-    pub fn repository_use_gitignore(&self, alias: &str) -> Option<bool> {
-        self.repository_use_gitignore.get(alias).copied()
-    }
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct WorkspaceManifestWire {
-    version: u32,
-    name: String,
-    #[serde(rename = "allowedRoots", default)]
-    allowed_roots: Vec<String>,
-    repos: BTreeMap<String, RepositoryConfigWire>,
-    #[serde(rename = "manualLinks", default)]
-    manual_links: Vec<ManualLinkConfig>,
-    #[serde(rename = "extractionBudgets", default)]
-    extraction_budgets: Option<ExtractionBudgetOverrides>,
-    #[serde(rename = "executionPolicy", default)]
-    execution_policy: Option<ExecutionPolicyOverrides>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct RepositoryConfigWire {
-    path: String,
-    openapi: Option<String>,
-    http_consumers: Option<Vec<HttpConsumerConfig>>,
-    integration_tests: Option<Vec<IntegrationTestConfig>>,
-    implementations: Option<Vec<ContractImplementationConfig>>,
-    excludes: Option<Vec<String>>,
-    include_defaults: Option<Vec<String>>,
-    use_gitignore: Option<bool>,
-    authorities: Option<Vec<String>>,
 }
 
 /// Exact manual relationship or automatic-link suppression.
@@ -286,58 +243,7 @@ pub enum ManifestError {
 /// Returns [`ManifestError`] for malformed YAML, unknown keys, unsupported versions, empty
 /// fields, or an empty repository registry.
 pub fn parse_manifest(input: &str) -> Result<WorkspaceManifest, ManifestError> {
-    parse_manifest_with_extensions(input).map(|(manifest, _)| manifest)
-}
-
-/// Parses a strict workspace manifest together with additive patch-compatible settings.
-///
-/// # Errors
-///
-/// Returns [`ManifestError`] under the same conditions as [`parse_manifest`].
-pub fn parse_manifest_with_extensions(
-    input: &str,
-) -> Result<(WorkspaceManifest, ManifestExtensions), ManifestError> {
-    let wire: WorkspaceManifestWire = crate::yaml::from_str(input)?;
-    let mut repository_use_gitignore = BTreeMap::new();
-    let repos = wire
-        .repos
-        .into_iter()
-        .map(|(alias, repository)| {
-            if let Some(value) = repository.use_gitignore {
-                repository_use_gitignore.insert(alias.clone(), value);
-            }
-            (
-                alias,
-                RepositoryConfig {
-                    path: repository.path,
-                    openapi: repository.openapi,
-                    http_consumers: repository.http_consumers,
-                    integration_tests: repository.integration_tests,
-                    implementations: repository.implementations,
-                    excludes: repository.excludes,
-                    include_defaults: repository.include_defaults,
-                    authorities: repository.authorities,
-                },
-            )
-        })
-        .collect();
-    let manifest = WorkspaceManifest {
-        version: wire.version,
-        name: wire.name,
-        allowed_roots: wire.allowed_roots,
-        repos,
-        manual_links: wire.manual_links,
-        extraction_budgets: wire.extraction_budgets,
-        execution_policy: wire.execution_policy,
-    };
-    validate_manifest(manifest).map(|manifest| {
-        (
-            manifest,
-            ManifestExtensions {
-                repository_use_gitignore,
-            },
-        )
-    })
+    validate_manifest(crate::yaml::from_str(input)?)
 }
 
 fn validate_manifest(manifest: WorkspaceManifest) -> Result<WorkspaceManifest, ManifestError> {
@@ -543,9 +449,7 @@ fn validate_maximum(field: &str, value: &str, maximum: usize) -> Result<(), Mani
 mod tests {
     use code_system_graph_model::EdgeKind;
 
-    use super::{
-        MANUAL_REASON_MAX_BYTES, ManifestError, parse_manifest, parse_manifest_with_extensions
-    };
+    use super::{MANUAL_REASON_MAX_BYTES, ManifestError, parse_manifest};
     use crate::{ExecutionPolicy, ExtractionBudgets, IgnorePatternError};
 
     const VALID: &str = r"
@@ -743,11 +647,11 @@ repos:
             "    path: ../web\n    useGitignore: true",
         );
 
-        let (manifest, extensions) =
-            parse_manifest_with_extensions(&input).expect("additive settings are valid");
+        let manifest = parse_manifest(&input).expect("settings are valid");
 
-        assert!(manifest.execution_policy.is_some());
-        assert_eq!(extensions.repository_use_gitignore("web"), Some(true));
+        assert_eq!(manifest.repos["web"].use_gitignore, Some(true));
+        let serialized = serde_json::to_value(&manifest).expect("serialize manifest");
+        assert_eq!(serialized["repos"]["web"]["useGitignore"], true);
         let policy =
             ExecutionPolicy::resolve(manifest.execution_policy.as_ref()).expect("effective policy");
         assert_eq!(

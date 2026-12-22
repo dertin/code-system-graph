@@ -46,7 +46,7 @@ def mcp_server(mode):
                     "result": {
                         "protocolVersion": "2024-11-05",
                         "capabilities": {"tools": {}},
-                        "serverInfo": {"name": "codegraph", "version": "1.6.1"},
+                        "serverInfo": {"name": "codegraph", "version": "1.6.8" if mode == "other-mcp" else "1.6.7"},
                     },
                 }
             )
@@ -93,17 +93,21 @@ def main():
     mode = pathlib.Path(sys.argv[0]).name.removeprefix("codegraph-")
     command = sys.argv[1] if len(sys.argv) > 1 else ""
     if command == "--version":
-        print("1.6.1")
+        print("1.6.6" if mode == "old-cli" else "1.6.7")
     elif command == "serve":
         mcp_server(mode)
     elif command == "status":
         emit(
             {
                 "initialized": True,
-                "version": "1.6.1",
+                "version": "1.6.6" if mode == "old-status" else "1.6.7",
                 "pendingChanges": {"added": 0, "modified": 0, "removed": 0},
                 "worktreeMismatch": None,
-                "index": {"reindexRecommended": False, "state": "complete"},
+                "index": {
+                    "builtWithVersion": "1.6.6" if mode == "old-index" else "1.6.7",
+                    "reindexRecommended": False,
+                    "state": "complete",
+                },
             }
         )
     elif command == "query":
